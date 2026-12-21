@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiểm Tra Ván Khuôn — TCVN 4453:1995</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">VK</div>
+        <div class="brand-text">
+          <h1>Kiểm Tra Ván Khuôn</h1>
+          <span class="subtitle">TCVN 4453:1995</span>
+        </div>
+      </div>
+
+      <nav class="tabs-inline">
+        <button type="button" class="tab-btn active" data-element="slab">Sàn</button>
+        <button type="button" class="tab-btn" data-element="beam">Dầm</button>
+        <button type="button" class="tab-btn" data-element="column">Cột</button>
+        <button type="button" class="tab-btn" data-element="wall">Vách</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" id="openPdfBtn" class="btn-outline" title="Nhập bản vẽ PDF để tự nhận diện cấu kiện">📄 Nhập PDF</button>
+        <button type="button" id="openGuideBtn" class="btn-outline" title="Xem hướng dẫn sử dụng web từng bước">❓ Hướng dẫn</button>
+        <button type="button" id="openSettingsBtn" class="btn-outline" title="Cài đặt giao diện">⚙ Cài đặt</button>
+        <button type="button" id="toggleProjectBtn" class="btn-outline">Dự án ▾</button>
+        <div id="authArea" class="auth-area"></div>
+      </div>
+    </div>
+
+    <div id="projectPanel" class="project-panel hidden">
+      <div class="project-grid">
+        <label>
+          <span>Tên công trình</span>
+          <input type="text" id="projName" value="Công trình Dân dụng & Công nghiệp" />
+        </label>
+        <label>
+          <span>Hạng mục kiểm tra</span>
+          <input type="text" id="projItem" placeholder="Tự động theo cấu kiện đang chọn" />
+        </label>
+        <label>
+          <span>Người lập thuyết minh</span>
+          <input type="text" id="projAuthor" value="Kỹ sư thiết kế biện pháp" />
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Pane: Inputs (independently scrollable) -->
+    <section class="card inputs-pane">
+      <div class="card-header">
+        <h2 id="inputTitle">Thông số — Sàn</h2>
+        <button type="button" id="resetBtn" class="btn-link">Mặc định</button>
+      </div>
+      <div class="input-mode-bar" role="tablist" aria-label="Chế độ nhập liệu">
+        <button type="button" class="imode-btn active" data-imode="wizard">🧭 Từng bước (Mới)</button>
+        <button type="button" class="imode-btn" data-imode="all">⚡ Tất cả (Nhanh)</button>
+      </div>
+      <div id="systemSwitchWrap" class="system-switch-wrap">
+        <div class="system-switch cols-3" role="tablist" aria-label="Chọn hệ ván khuôn">
+          <button type="button" class="sys-btn active" data-system="plywood">Gỗ phủ phim</button>
+          <button type="button" class="sys-btn" data-system="steel">Thép định hình</button>
+          <button type="button" class="sys-btn" data-system="aluminum">Nhôm GETO</button>
+        </div>
+      </div>
+      <div id="wizardStepper" class="wizard-stepper" aria-label="Các bước nhập liệu">
+        <button type="button" class="wstep-btn active" data-wstep="1">1. Loại</button>
+        <button type="button" class="wstep-btn" data-wstep="2">2. Kích thước</button>
+        <button type="button" class="wstep-btn" data-wstep="3">3. Vật liệu</button>
+        <button type="button" class="wstep-btn" data-wstep="4">4. Bố trí</button>
+      </div>
+      <div id="wizardTip" class="wizard-tip"></div>
+      <form id="inputForm" autocomplete="off"></form>
+      <div id="wizardFooter" class="wizard-footer">
+        <button type="button" id="wizPrevBtn" class="btn-chip" disabled>← Quay lại</button>
+        <span id="wizStepLabel" class="wiz-step-label">Bước 1 / 4</span>
+        <button type="button" id="wizNextBtn" class="btn-wiz-next">Tiếp theo →</button>
+      </div>
+    </section>
+
+    <!-- Right Stage: Status bar + [3D Viewer | Tabbed Results] -->
+    <section class="stage-pane">
+      <div id="statusBanner" class="status-banner loading">
+        <div class="status-info">
+          <span id="statusHeadline" class="status-headline">Đang tải dữ liệu...</span>
+          <span id="statusSub" class="status-sub">Vui lòng chờ giây lát</span>
+        </div>
+        <div class="export-actions">
+          <button type="button" id="exportIfcBtn" class="btn-export-ifc" disabled title="Xuất file BIM IFC2X3 — mở trực tiếp trên mọi phiên bản Revit 2019 → mới nhất">
+            Xuất Revit (.ifc)
+          </button>
+          <button type="button" id="exportWordBtn" class="btn-export" disabled>
+            Xuất Word (.docx)
+          </button>
+        </div>
+      </div>
+
+      <div id="errorBox" class="error-box hidden"></div>
+
+      <div class="stage-split">
+        <!-- Center: Interactive 3D Viewer / 2D SVG -->
+        <div class="card visual-card">
+          <div class="card-header visual-header">
+            <div class="view-mode-tabs">
+              <button type="button" id="mode3dBtn" class="mode-tab active">3D</button>
+              <button type="button" id="mode2dBtn" class="mode-tab">2D</button>
+            </div>
+            <div id="toolbar3d" class="toolbar-3d">
+              <button type="button" class="btn-chip" data-view="iso">Phối cảnh</button>
+              <button type="button" class="btn-chip" data-view="front">Đứng</button>
+              <button type="button" class="btn-chip" data-view="top">Bằng</button>
+              <label class="toggle-concrete">
+                <input type="checkbox" id="toggleConcrete" checked />
+                <span>Bê tông</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="panel3d" class="panel-3d">
+            <div id="viewer3dContainer" class="viewer3d-wrap"></div>
+            <div class="viewer3d-hint">
+              <span>Trái: xoay 360° &bull; Cuộn: zoom &bull; Phải: kéo</span>
+              <span class="viewer3d-legend">
+                <i style="background:#94a3b8"></i>BT
+                <i style="background:#6b4423"></i>Ván
+                <i style="background:#0f766e"></i>Sườn
+                <i style="background:#1d4ed8"></i>Xà gồ
+                <i style="background:#dc2626"></i>Ty
+              </span>
+            </div>
+          </div>
+
+          <div id="svgDiagram" class="svg-wrap hidden"></div>
+        </div>
+
+        <!-- Right: Tabbed Results Panel (independently scrollable) -->
+        <div class="card results-card">
+          <div class="card-header results-header">
+            <div class="result-tabs">
+              <button type="button" class="res-tab active" data-restab="checks">Kiểm tra</button>
+              <button type="button" class="res-tab" data-restab="loads">Tải trọng</button>
+              <button type="button" class="res-tab" data-restab="boq">Khối lượng</button>
+            </div>
+          </div>
+
+          <div class="results-body">
+            <div id="tabChecks" class="res-panel">
+              <div id="checkGroups" class="check-groups"></div>
+            </div>
+            <div id="tabLoads" class="res-panel hidden">
+              <div class="table-wrap">
+                <table id="loadTable" class="data-table"></table>
+              </div>
+            </div>
+            <div id="tabBoq" class="res-panel hidden">
+              <div class="table-wrap">
+                <table id="boqTable" class="data-table"></table>
+              </div>
+            </div>
+          </div>
+
+          <div class="results-foot">
+            Tham khảo kỹ thuật theo <strong>TCVN 4453:1995</strong> — cần rà soát trước khi thi công.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Categorized Button-Card Modal Picker for Joists / Ribs / Clamps -->
+  <div id="joistModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joistModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="joistModalTitle">Chọn tiết diện xà gồ / sườn / gông</h3>
+          <p class="modal-sub">Nhấn trực tiếp vào nút tiết diện để chọn — có đủ thép hộp đơn, <strong>2 thanh gộp (2×)</strong>, thép hình I/U và gỗ xẻ.</p>
+        </div>
+        <button type="button" id="joistModalClose" class="modal-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-cats" id="joistModalCats">
+        <button type="button" class="cat-btn active" data-cat="all">Tất cả</button>
+        <button type="button" class="cat-btn" data-cat="box_single">Hộp đơn</button>
+        <button type="button" class="cat-btn" data-cat="box_double">2 thanh gộp (2×)</button>
+        <button type="button" class="cat-btn" data-cat="steel_shape">Thép I / U</button>
+        <button type="button" class="cat-btn" data-cat="timber">Gỗ xẻ</button>
+      </div>
+      <div class="modal-grid" id="joistModalGrid"></div>
+    </div>
+  </div>
+
+  <!-- PDF Drawing Import & Auto-Extract Modal -->
+  <div id="pdfModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pdfModalTitle">
+    <div class="modal-dialog pdf-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="pdfModalTitle">📄 Nhập bản vẽ kết cấu PDF → Tự động kiểm tra &amp; xuất Revit</h3>
+          <p class="modal-sub">Tải PDF xuất từ AutoCAD / Revit để quét nhanh kích thước <strong>Sàn, Dầm, Cột, Vách</strong>, sau đó kiểm tra &amp; xuất file <strong>.ifc</strong> (Revit 2019 → mới nhất).</p>
+        </div>
+        <button type="button" id="pdfModalClose" class="modal-close" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="pdf-body">
+        <div class="pdf-dropzone" id="pdfDropzone">
+          <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" hidden />
+          <div class="pdf-drop-text">
+            <strong>Kéo thả file bản vẽ .PDF vào đây</strong> hoặc
+            <button type="button" id="pdfBrowseBtn" class="btn-chip">Chọn file PDF...</button>
+          </div>
+          <div id="pdfStatusText" class="pdf-status">Hỗ trợ PDF bản vẽ vector (tối đa 25 MB, quét 15 trang đầu).</div>
+        </div>
+
+        <div id="pdfResultArea" class="pdf-result hidden">
+          <div class="pdf-preview-col">
+            <div class="pdf-col-title">Xem trước trang 1</div>
+            <div class="pdf-preview-box">
+              <img id="pdfPreviewImg" alt="Xem trước bản vẽ PDF" />
+            </div>
+          </div>
+          <div class="pdf-list-col">
+            <div class="pdf-col-title" id="pdfListTitle">Cấu kiện phát hiện được</div>
+            <div id="pdfCandidates" class="pdf-candidates"></div>
+            <div class="pdf-revit-tip">
+              <strong>Cách mở file .ifc trong Revit (2019 → 2026+):</strong><br />
+              Vào <code>File → Open → IFC</code> hoặc <code>Insert → Link IFC</code>. Đầy đủ khối 3D (ván, sườn, xà gồ, gông, cột chống, ty/la) theo đúng đơn vị mm.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Usage Guide Modal (Hướng dẫn sử dụng web) -->
+  <div id="guideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+    <div class="modal-dialog guide-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="guideModalTitle">❓ Hướng dẫn sử dụng Web Kiểm Tra Ván Khuôn</h3>
+          <p class="modal-sub">Từng bước dễ hiểu cho người mới — tính toán theo <strong>TCVN 4453:1995</strong>, xem 3D trực tiếp, xuất <strong>Word</strong> &amp; <strong>Revit (.ifc)</strong>.</p>
+        </div>
+        <button type="button" id="guideModalClose" class="modal-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="guide-body">
+        <div class="guide-section">
+          <h4 class="guide-h">1. Quy trình 4 bước nhanh</h4>
+          <div class="guide-steps">
+            <div class="guide-step-card">
+              <div class="gs-num">Bước 1</div>
+              <div class="gs-title">Chọn cấu kiện &amp; hệ ván khuôn</div>
+              <p>Chọn <strong>Sàn / Dầm / Cột / Vách</strong> và hệ <strong>Gỗ phủ phim</strong> (2 lớp xà gồ), <strong>Thép định hình</strong> (1 lớp xà gồ) hoặc <strong>Nhôm GETO</strong> (hợp kim 6061-T6).</p>
+            </div>
+            <div class="guide-step-card">
+              <div class="gs-num">Bước 2</div>
+              <div class="gs-title">Nhập kích thước (hoặc nhập PDF)</div>
+              <p>Gõ kích thước bằng đơn vị <strong>mm</strong>. Có thể nhấn <strong>📄 Nhập PDF</strong> trên thanh trên cùng để tự quét kích thước từ bản vẽ CAD/Revit.</p>
+            </div>
+            <div class="guide-step-card">
+              <div class="gs-num">Bước 3</div>
+              <div class="gs-title">Chọn vật liệu &amp; liên kết</div>
+              <p>Nhấn nút chọn loại tấm ván, <strong>xà gồ / sườn / gông</strong> (có hơn 40 tiết diện, gồm cả loại <strong>2× gộp</strong>), cột chống và <strong>Ty xuyên / Thanh la</strong>.</p>
+            </div>
+            <div class="guide-step-card">
+              <div class="gs-num">Bước 4</div>
+              <div class="gs-title">Kiểm tra ĐẠT 100% &amp; Xuất file</div>
+              <p>Chỉnh khoảng cách cho tới khi thanh trạng thái chuyển sang <strong>màu xanh ĐẠT TẤT CẢ</strong>, sau đó tải <strong>Word (.docx)</strong> thuyết minh &amp; <strong>Revit (.ifc)</strong>.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4 class="guide-h">2. Giải thích nhanh các thông số hay gặp</h4>
+          <div class="guide-glossary">
+            <div class="gg-item"><strong>h<sub>s</sub>, b<sub>d</sub> × h<sub>d</sub></strong><span>Chiều dày sàn, bề rộng × chiều cao dầm (mm).</span></div>
+            <div class="gg-item"><strong>l<sub>1</sub> / l<sub>2</sub> / l<sub>3</sub></strong><span>Khoảng cách (bước) giữa sườn phụ, xà gồ chính và cột chống (mm).</span></div>
+            <div class="gg-item"><strong>V (m/h)</strong><span>Tốc độ đổ bê tông — cột/vách đổ càng nhanh áp lực ngang càng lớn (thường 1.5–2.5 m/h).</span></div>
+            <div class="gg-item"><strong>k<sub>1</sub>, k<sub>2</sub></strong><span>Hệ số độ sụt bê tông (1.0–1.2) và nhiệt độ đổ (0.85–1.15) theo TCVN 4453.</span></div>
+            <div class="gg-item"><strong>Ty xuyên vs Thanh la</strong><span>Ty xuyên (ống PVC + bát chuồn) chịu lực cao; Thanh la (la phẳng + chốt nêm) gọn nhẹ cho vách/dầm nhôm.</span></div>
+            <div class="gg-item"><strong>1 nhịp / 2 nhịp / ≥ 3 nhịp</strong><span>Sơ đồ tính nội lực: 1 nhịp (ql<sup>2</sup>/8, 5/384), 2 nhịp (ql<sup>2</sup>/8, 1/185), ≥ 3 nhịp liên tục (ql<sup>2</sup>/9, 1/128).</span></div>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4 class="guide-h">3. Mẹo xử lý khi báo CHƯA ĐẠT (màu đỏ)</h4>
+          <ul class="guide-tips-list">
+            <li><strong>Giảm khoảng cách bố trí:</strong> thu nhỏ bước sườn, bước xà gồ, bước gông hoặc bước cột chống (<code>l<sub>1</sub>, l<sub>2</sub>, l<sub>3</sub>, l<sub>g</sub></code>).</li>
+            <li><strong>Tăng độ cứng tiết diện:</strong> chọn hộp lớn hơn hoặc chuyển sang nút <strong>2 thanh gộp (2×)</strong> trong bảng 40 tiết diện.</li>
+            <li><strong>Tăng khả năng chịu kéo (Cột/Vách):</strong> nâng đường kính <strong>Ty xuyên</strong> (<code>D12 → D14 / D16</code>) hoặc chuyển từ <strong>Thanh la</strong> sang <strong>Ty xuyên</strong>.</li>
+            <li>Nếu đã quen sử dụng, có thể nhấn nút <strong>⚡ Tất cả (Nhanh)</strong> ở bảng bên trái để nhập toàn bộ thông số trên cùng một màn hình.</li>
+          </ul>
+        </div>
+
+        <div class="guide-section">
+          <h4 class="guide-h">4. Xem mô hình 3D &amp; Mở file trong Revit (2019 → mới nhất)</h4>
+          <ul class="guide-tips-list">
+            <li><strong>Thao tác 3D:</strong> giữ <em>chuột trái</em> để xoay 360°, <em>cuộn chuột</em> để zoom, giữ <em>chuột phải</em> để di chuyển; bật/tắt ô <strong>Bê tông</strong> để soi bên trong.</li>
+            <li><strong>Đổi màu nền web:</strong> nhấn nút <strong>⚙ Cài đặt</strong> trên thanh trên cùng để chuyển Sáng (Trắng) / Tối (Đen), đổi phông và cỡ chữ.</li>
+            <li><strong>Mở file .ifc trong Revit:</strong> vào <code>File → Open → IFC</code> hoặc <code>Insert → Link IFC</code> — tương thích mọi phiên bản <strong>Revit 2019 → mới nhất</strong>.</li>
+          </ul>
+        </div>
+
+        <div class="guide-foot">
+          <button type="button" id="guideStartWizardBtn" class="btn-export" style="padding:6px 14px;">🧭 Bắt đầu nhập từng bước</button>
+          <button type="button" id="guideCloseBtn" class="btn-chip">Đã hiểu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Appearance Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-dialog settings-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="settingsModalTitle">⚙ Cài đặt giao diện web</h3>
+          <p class="modal-sub">Tự động lưu trên trình duyệt của bạn — áp dụng cả cho nền mô hình 3D.</p>
+        </div>
+        <button type="button" id="settingsModalClose" class="modal-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-row">
+          <div class="setting-label">Chế độ màu nền</div>
+          <div class="choice-grid">
+            <button type="button" class="choice-btn" data-set-key="theme" data-set-val="light">
+              <span class="cb-title">☀ Sáng (Trắng)</span>
+              <span class="cb-sub">Dễ nhìn ban ngày</span>
+            </button>
+            <button type="button" class="choice-btn" data-set-key="theme" data-set-val="dark">
+              <span class="cb-title">🌙 Tối (Đen)</span>
+              <span class="cb-sub">Dịu mắt ban đêm</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">Màu chủ đạo</div>
+          <div class="choice-grid cols-4">
+            <button type="button" class="choice-btn accent-chip" data-set-key="accent" data-set-val="navy">
+              <span class="swatch" style="background:#1b365d"></span>
+              <span class="cb-title">Navy</span>
+            </button>
+            <button type="button" class="choice-btn accent-chip" data-set-key="accent" data-set-val="blue">
+              <span class="swatch" style="background:#2563eb"></span>
+              <span class="cb-title">Dương</span>
+            </button>
+            <button type="button" class="choice-btn accent-chip" data-set-key="accent" data-set-val="teal">
+              <span class="swatch" style="background:#0f766e"></span>
+              <span class="cb-title">Ngọc</span>
+            </button>
+            <button type="button" class="choice-btn accent-chip" data-set-key="accent" data-set-val="slate">
+              <span class="swatch" style="background:#334155"></span>
+              <span class="cb-title">Xám</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">Phông chữ hiển thị web</div>
+          <div class="choice-grid">
+            <button type="button" class="choice-btn" data-set-key="font" data-set-val="serif">
+              <span class="cb-title" style="font-family:'Times New Roman',serif;">Times New Roman</span>
+              <span class="cb-sub">Chuẩn đồ án</span>
+            </button>
+            <button type="button" class="choice-btn" data-set-key="font" data-set-val="sans">
+              <span class="cb-title" style="font-family:'Segoe UI',sans-serif;">Segoe UI</span>
+              <span class="cb-sub">Hiện đại</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">Cỡ chữ giao diện</div>
+          <div class="choice-grid cols-3">
+            <button type="button" class="choice-btn" data-set-key="size" data-set-val="sm">
+              <span class="cb-title">Nhỏ</span>
+              <span class="cb-sub">13px</span>
+            </button>
+            <button type="button" class="choice-btn" data-set-key="size" data-set-val="md">
+              <span class="cb-title">Vừa</span>
+              <span class="cb-sub">14px</span>
+            </button>
+            <button type="button" class="choice-btn" data-set-key="size" data-set-val="lg">
+              <span class="cb-title">Lớn</span>
+              <span class="cb-sub">15.5px</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-foot">
+          <button type="button" id="resetSettingsBtn" class="btn-chip">Khôi phục mặc định</button>
+          <button type="button" id="doneSettingsBtn" class="btn-export" style="padding:6px 16px;">Xong</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account Login / Register Modal -->
+  <div id="authModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-dialog auth-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="authModalTitle">👤 Tài khoản Kiểm Tra Ván Khuôn</h3>
+          <p class="modal-sub">Đăng ký miễn phí — tặng ngay <strong>2 lượt xuất thuyết minh Word</strong> chuẩn Equation.</p>
+        </div>
+        <button type="button" id="authModalClose" class="modal-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="auth-body">
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab active" data-auth-mode="login">Đăng nhập</button>
+          <button type="button" class="auth-tab" data-auth-mode="register">Đăng ký mới</button>
+        </div>
+        <div id="authMessage" class="auth-notice hidden"></div>
+        <div id="authError" class="auth-error hidden"></div>
+        <form id="authForm" class="auth-form" autocomplete="on">
+          <label id="authNameWrap" class="hidden">
+            <span>Họ và tên</span>
+            <input type="text" id="authFullName" placeholder="Ví dụ: Nguyễn Văn A" />
+          </label>
+          <label>
+            <span>Email</span>
+            <input type="email" id="authEmail" placeholder="name@example.com" required />
+          </label>
+          <label>
+            <span>Mật khẩu</span>
+            <input type="password" id="authPassword" placeholder="Tối thiểu 6 ký tự" minlength="6" required />
+          </label>
+          <button type="submit" id="authSubmitBtn" class="btn-auth-submit">Đăng nhập</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pro Plan & VietQR Upgrade Modal -->
+  <div id="proModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
+    <div class="modal-dialog pro-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="proModalTitle">⭐ Nâng cấp Gói Pro — Mở khóa toàn bộ tính năng</h3>
+          <p class="modal-sub">Xuất <strong>Word (.docx)</strong> không giới hạn, xuất <strong>Revit (.ifc)</strong> mọi phiên bản &amp; nhập bản vẽ <strong>PDF</strong> tự động.</p>
+        </div>
+        <button type="button" id="proModalClose" class="modal-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="pro-body">
+        <div id="proStatusBanner" class="pro-status-banner"></div>
+        <div id="proReasonBanner" class="auth-notice hidden"></div>
+
+        <div id="proPlansGrid" class="pro-plans-grid"></div>
+
+        <div id="proPaymentBox" class="pro-payment-box hidden">
+          <div class="pro-qr-col">
+            <img id="proQrImg" class="pro-qr-img" alt="Mã VietQR thanh toán" />
+            <div class="pro-qr-hint">Quét bằng mọi ứng dụng Ngân hàng / MoMo</div>
+          </div>
+          <div class="pro-bank-col">
+            <div class="pro-pay-title" id="proPayTitle">Thông tin chuyển khoản VietQR</div>
+            <div class="pro-bank-rows">
+              <div><span>Ngân hàng:</span> <strong id="proBankName">-</strong></div>
+              <div><span>Số tài khoản:</span> <strong id="proBankAcc">-</strong></div>
+              <div><span>Chủ tài khoản:</span> <strong id="proBankOwner">-</strong></div>
+              <div><span>Số tiền:</span> <strong id="proPayAmount" class="pro-amt">-</strong></div>
+              <div>
+                <span>Nội dung CK:</span>
+                <strong id="proOrderCode" class="pro-code">-</strong>
+                <button type="button" id="copyOrderCodeBtn" class="btn-chip" style="padding:2px 7px;font-size:11px;">Sao chép</button>
+              </div>
+            </div>
+            <div id="proPayNote" class="pro-pay-note">
+              Hệ thống tự động kích hoạt sau khi nhận chuyển khoản đúng nội dung.
+            </div>
+            <div class="pro-pay-actions">
+              <button type="button" id="demoConfirmPayBtn" class="btn-demo-pay hidden">✓ Kích hoạt ngay (Thử nghiệm)</button>
+              <button type="button" id="proBackToPlansBtn" class="btn-chip">Chọn gói khác</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
