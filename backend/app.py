@@ -1,6 +1,7 @@
 """Starlette API & static web server for Formwork Checking Web App."""
 
 from __future__ import annotations
+import hmac
 import os
 import sys
 from pathlib import Path
@@ -16,20 +17,27 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from backend.auth import (
+    ADMIN_SESSION_TTL,
     FREE_WORD_LIMIT,
     SESSION_TTL_SECONDS,
+    admin_set_user_pro,
     authenticate_user,
+    create_admin_token,
     create_order,
     create_session_token,
+    get_admin_password,
+    get_admin_stats,
     get_billing_public_config,
     get_order_by_code,
     get_user_by_id,
     increment_free_word,
     init_db,
     list_user_orders,
+    log_event,
     mark_order_paid,
     process_payment_webhook,
     register_user,
+    verify_admin_token,
     verify_session_token,
 )
 from backend.engine import calculate
@@ -40,8 +48,20 @@ from backend.word_export import build_word_report
 
 FRONTEND_DIR = BASE_DIR / "frontend"
 SESSION_COOKIE = "vk_session"
+ADMIN_COOKIE = "vk_admin_session"
 
 init_db()
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",", 1)[0].strip()
+    return request.client.host if request.client else ""
+
+
+def is_admin(request: Request) -> bool:
+    return verify_admin_token(request.cookies.get(ADMIN_COOKIE))
 
 
 def get_current_user(request: Request):
@@ -66,7 +86,78 @@ def _set_session_cookie(response: JSONResponse, user_id: int) -> JSONResponse:
 
 
 async def index(request: Request):
+    u = get_current_user(request)
+    log_event("visit", user_id=u["id"] if u else None, client_ip=_client_ip(request))
     return FileResponse(FRONTEND_DIR / "index.html")
+
+
+async def admin_page(request: Request):
+    return FileResponse(FRONTEND_DIR / "admin.html")
+
+
+async def api_admin_login(request: Request):
+    try:
+        body = await request.json()
+        pwd = str(body.get("password", "")).strip()
+        if not hmac.compare_digest(pwd, get_admin_password()):
+            return JSONResponse({"detail": "Mật khẩu quản trị không đúng."}, status_code=401)
+        resp = JSONResponse({"ok": True})
+        resp.set_cookie(
+            ADMIN_COOKIE,
+            create_admin_token(),
+            max_age=ADMIN_SESSION_TTL,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+        return resp
+    except Exception as exc:
+        return JSONResponse({"detail": f"Lỗi đăng nhập quản trị: {exc}"}, status_code=500)
+
+
+async def api_admin_logout(request: Request):
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(ADMIN_COOKIE, path="/")
+    return resp
+
+
+async def api_admin_stats(request: Request):
+    if not is_admin(request):
+        return JSONResponse({"detail": "Cần đăng nhập quản trị."}, status_code=401)
+    return JSONResponse(get_admin_stats())
+
+
+async def api_admin_approve_order(request: Request):
+    if not is_admin(request):
+        return JSONResponse({"detail": "Cần đăng nhập quản trị."}, status_code=401)
+    try:
+        body = await request.json()
+        order_code = str(body.get("order_code", "")).strip().upper()
+        res = mark_order_paid(order_code)
+        if not res:
+            return JSONResponse({"detail": "Không tìm thấy đơn hàng."}, status_code=404)
+        if not res.get("already_paid"):
+            log_event("pro_paid", system=res["order"]["plan_id"], user_id=res["user"]["id"], client_ip=_client_ip(request))
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"detail": f"Lỗi duyệt đơn: {exc}"}, status_code=500)
+
+
+async def api_admin_set_pro(request: Request):
+    if not is_admin(request):
+        return JSONResponse({"detail": "Cần đăng nhập quản trị."}, status_code=401)
+    try:
+        body = await request.json()
+        user_id = int(body.get("user_id", 0))
+        days = int(body.get("days", 0))
+        user = admin_set_user_pro(user_id, days)
+        if not user:
+            return JSONResponse({"detail": "Không tìm thấy tài khoản."}, status_code=404)
+        if days > 0:
+            log_event("pro_paid", system=f"manual_{days}d", user_id=user["id"], client_ip=_client_ip(request))
+        return JSONResponse({"user": user})
+    except Exception as exc:
+        return JSONResponse({"detail": f"Lỗi cập nhật gói Pro: {exc}"}, status_code=500)
 
 
 async def api_health(request: Request):
@@ -82,6 +173,8 @@ async def api_calculate(request: Request):
     try:
         payload = await request.json()
         result = calculate(element, payload)
+        u = get_current_user(request)
+        log_event("calc", element=element, system=result.get("system", ""), user_id=u["id"] if u else None, client_ip=_client_ip(request))
         return JSONResponse(result)
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -104,6 +197,7 @@ async def api_auth_register(request: Request):
             password=body.get("password", ""),
             full_name=body.get("full_name", ""),
         )
+        log_event("register", user_id=user["id"], client_ip=_client_ip(request))
         resp = JSONResponse({"user": user})
         return _set_session_cookie(resp, user["id"])
     except ValueError as exc:
@@ -167,6 +261,8 @@ async def api_billing_demo_confirm(request: Request):
         if not order or order["user_id"] != user["id"]:
             return JSONResponse({"detail": "Không tìm thấy đơn hàng hợp lệ."}, status_code=404)
         res = mark_order_paid(order_code)
+        if res and not res.get("already_paid"):
+            log_event("pro_paid", system=res["order"]["plan_id"], user_id=res["user"]["id"], client_ip=_client_ip(request))
         return JSONResponse(res)
     except Exception as exc:
         return JSONResponse({"detail": f"Lỗi kích hoạt thử nghiệm: {exc}"}, status_code=500)
@@ -177,6 +273,8 @@ async def api_billing_webhook(request: Request):
         body = await request.json()
         secret = request.headers.get("X-Webhook-Secret") or request.headers.get("Authorization") or ""
         res = process_payment_webhook(body, secret)
+        if not res.get("already_paid"):
+            log_event("pro_paid", system=res["order"]["plan_id"], user_id=res["user"]["id"], client_ip=_client_ip(request))
         return JSONResponse({"ok": True, "order_code": res["order"]["order_code"], "already_paid": res["already_paid"]})
     except PermissionError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=403)
@@ -231,6 +329,7 @@ async def api_export_word(request: Request):
         docx_buf = build_word_report(result, project_info)
         if not user["is_pro"]:
             increment_free_word(user["id"])
+        log_event("export_word", element=element, system=result.get("system", ""), user_id=user["id"], client_ip=_client_ip(request))
 
         filename = f"Thuyet_minh_van_khuon_{element}.docx"
         headers = {
@@ -291,6 +390,7 @@ async def api_export_ifc(request: Request):
             )
 
         ifc_buf = build_ifc_model(result, calc_inputs, project_info)
+        log_event("export_ifc", element=element, system=result.get("system", ""), user_id=user["id"], client_ip=_client_ip(request))
         sys_slug = result.get("system", "plywood")
         filename = f"Van_khuon_{sys_slug}_{element}_IFC2X3.ifc"
         return StreamingResponse(
@@ -339,6 +439,7 @@ async def api_parse_pdf(request: Request):
             return JSONResponse({"detail": "File PDF rỗng hoặc không hợp lệ."}, status_code=400)
 
         parsed = parse_structural_pdf(pdf_bytes, filename)
+        log_event("parse_pdf", user_id=user["id"], client_ip=_client_ip(request))
         return JSONResponse(parsed)
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -348,7 +449,13 @@ async def api_parse_pdf(request: Request):
 
 routes = [
     Route("/", index),
+    Route("/admin", admin_page),
     Route("/health", api_health, methods=["GET"]),
+    Route("/api/admin/login", api_admin_login, methods=["POST"]),
+    Route("/api/admin/logout", api_admin_logout, methods=["POST"]),
+    Route("/api/admin/stats", api_admin_stats, methods=["GET"]),
+    Route("/api/admin/approve-order", api_admin_approve_order, methods=["POST"]),
+    Route("/api/admin/set-pro", api_admin_set_pro, methods=["POST"]),
     Route("/api/presets", api_presets, methods=["GET"]),
     Route("/api/auth/me", api_auth_me, methods=["GET"]),
     Route("/api/auth/register", api_auth_register, methods=["POST"]),

@@ -188,6 +188,16 @@ def init_db() -> None:
                 paid_at TEXT,
                 FOREIGN KEY (user_id) REFERENCES users (id)
             );
+
+            CREATE TABLE IF NOT EXISTS usage_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                element TEXT NOT NULL DEFAULT '',
+                system TEXT NOT NULL DEFAULT '',
+                user_id INTEGER,
+                ip_hash TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
             """
         )
 
@@ -470,3 +480,163 @@ def process_payment_webhook(payload: Dict[str, Any], provided_secret: str = "") 
     if not result:
         raise ValueError("Không thể cập nhật trạng thái đơn hàng.")
     return result
+
+
+# ===== Admin Auth, Analytics & Manual Pro Management =====
+
+ADMIN_SESSION_TTL = 7 * 24 * 3600  # 7 days
+
+
+def get_admin_password() -> str:
+    return os.environ.get("VK_ADMIN_PASSWORD", "admin123456").strip()
+
+
+def create_admin_token() -> str:
+    payload = {"role": "admin", "exp": int(time.time()) + ADMIN_SESSION_TTL}
+    body = _b64u_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(_secret_key(), body.encode("ascii"), hashlib.sha256).digest()
+    return f"{body}.{_b64u_encode(sig)}"
+
+
+def verify_admin_token(token: Optional[str]) -> bool:
+    if not token or "." not in token:
+        return False
+    try:
+        body, sig_b64 = token.split(".", 1)
+        expected = hmac.new(_secret_key(), body.encode("ascii"), hashlib.sha256).digest()
+        actual = _b64u_decode(sig_b64)
+        if not hmac.compare_digest(actual, expected):
+            return False
+        payload = json.loads(_b64u_decode(body).decode("utf-8"))
+        return payload.get("role") == "admin" and int(payload.get("exp", 0)) >= int(time.time())
+    except Exception:
+        return False
+
+
+def _hash_ip(client_ip: str) -> str:
+    raw = (client_ip or "").strip()
+    if not raw:
+        return ""
+    return hashlib.sha256(_secret_key() + b":" + raw.encode("utf-8")).hexdigest()[:12]
+
+
+def log_event(
+    event_type: str,
+    element: str = "",
+    system: str = "",
+    user_id: Optional[int] = None,
+    client_ip: str = "",
+) -> None:
+    try:
+        now_iso = _iso_utc(_utc_now())
+        ip_h = _hash_ip(client_ip)
+        with _connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO usage_events (event_type, element, system, user_id, ip_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (str(event_type)[:32], str(element)[:24], str(system)[:24], user_id, ip_h, now_iso),
+            )
+    except Exception:
+        pass
+
+
+def admin_set_user_pro(user_id: int, days: int) -> Optional[Dict[str, Any]]:
+    now = _utc_now()
+    with _connect() as conn:
+        user_row = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+        if not user_row:
+            return None
+        if int(days) <= 0:
+            conn.execute(
+                "UPDATE users SET plan = 'free', pro_expires_at = NULL WHERE id = ?",
+                (int(user_id),),
+            )
+        else:
+            d = int(days)
+            plan_id = "pro_year" if d >= 180 else ("pro_month" if d >= 20 else "pro_week")
+            curr_exp = _parse_iso(user_row["pro_expires_at"])
+            base_dt = curr_exp if (curr_exp and curr_exp > now) else now
+            new_exp = _iso_utc(base_dt + timedelta(days=d))
+            conn.execute(
+                "UPDATE users SET plan = ?, pro_expires_at = ? WHERE id = ?",
+                (plan_id, new_exp, int(user_id)),
+            )
+        updated = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+        return _sanitize_user(updated)
+
+
+def get_admin_stats() -> Dict[str, Any]:
+    today_prefix = _utc_now().date().isoformat()
+    with _connect() as conn:
+        total_visits = conn.execute("SELECT COUNT(*) FROM usage_events WHERE event_type = 'visit'").fetchone()[0]
+        unique_visitors = conn.execute(
+            "SELECT COUNT(DISTINCT ip_hash) FROM usage_events WHERE event_type = 'visit' AND ip_hash != ''"
+        ).fetchone()[0]
+        visits_today = conn.execute(
+            "SELECT COUNT(*) FROM usage_events WHERE event_type = 'visit' AND created_at LIKE ?",
+            (f"{today_prefix}%",),
+        ).fetchone()[0]
+        total_calcs = conn.execute("SELECT COUNT(*) FROM usage_events WHERE event_type = 'calc'").fetchone()[0]
+        total_word = conn.execute("SELECT COUNT(*) FROM usage_events WHERE event_type = 'export_word'").fetchone()[0]
+        total_ifc = conn.execute("SELECT COUNT(*) FROM usage_events WHERE event_type = 'export_ifc'").fetchone()[0]
+        total_pdf = conn.execute("SELECT COUNT(*) FROM usage_events WHERE event_type = 'parse_pdf'").fetchone()[0]
+
+        user_rows = conn.execute("SELECT * FROM users ORDER BY id DESC LIMIT 200").fetchall()
+        users = [_sanitize_user(r) for r in user_rows]
+        email_map = {u["id"]: u["email"] for u in users}
+        pro_users = sum(1 for u in users if u["is_pro"])
+
+        order_rows = conn.execute("SELECT * FROM orders ORDER BY id DESC LIMIT 200").fetchall()
+        orders = []
+        paid_orders = 0
+        pending_orders = 0
+        total_revenue = 0
+        for r in order_rows:
+            od = _format_order(r)
+            od["user_email"] = email_map.get(od["user_id"], f"#{od['user_id']}")
+            orders.append(od)
+            if od["status"] == "paid":
+                paid_orders += 1
+                total_revenue += od["amount_vnd"]
+            else:
+                pending_orders += 1
+
+        event_rows = conn.execute(
+            "SELECT id, event_type, element, system, user_id, ip_hash, created_at FROM usage_events ORDER BY id DESC LIMIT 40"
+        ).fetchall()
+        recent_events = [
+            {
+                "id": int(r["id"]),
+                "event_type": r["event_type"],
+                "element": r["element"],
+                "system": r["system"],
+                "user_email": email_map.get(r["user_id"], "Khách") if r["user_id"] else "Khách",
+                "ip_hash": r["ip_hash"],
+                "created_at": r["created_at"],
+            }
+            for r in event_rows
+        ]
+
+    return {
+        "summary": {
+            "total_visits": int(total_visits),
+            "unique_visitors": int(unique_visitors),
+            "visits_today": int(visits_today),
+            "total_calcs": int(total_calcs),
+            "total_word_exports": int(total_word),
+            "total_ifc_exports": int(total_ifc),
+            "total_pdf_parses": int(total_pdf),
+            "total_users": len(users),
+            "pro_users": pro_users,
+            "free_users": len(users) - pro_users,
+            "total_orders": len(orders),
+            "paid_orders": paid_orders,
+            "pending_orders": pending_orders,
+            "total_revenue_vnd": total_revenue,
+        },
+        "users": users,
+        "orders": orders,
+        "recent_events": recent_events,
+    }
