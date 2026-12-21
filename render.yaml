@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: kiem-tra-van-khuon
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: VK_SECRET_KEY
+        generateValue: true
+      - key: VK_DEMO_BILLING
+        value: "1"
+      - key: VK_BANK_BIN
+        value: "970422"
+      - key: VK_BANK_NAME_SHORT
+        value: "MB Bank"
+      - key: VK_BANK_ACCOUNT
+        value: "0123456789"
+      - key: VK_BANK_OWNER
+        value: "CHU TAI KHOAN"
