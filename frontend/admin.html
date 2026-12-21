@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản trị — Kiểm Tra Ván Khuôn</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-alt: #263348;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: #132846;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      background: var(--warn);
+      color: #1e1b0a;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .topbar h1 { margin: 0; font-size: 16px; }
+    .top-actions { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { background: var(--card-alt); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-ok { background: #16a34a; border-color: #16a34a; color: #fff; padding: 4px 9px; font-size: 12px; }
+    .btn-bad { background: #7f1d1d; border-color: #991b1b; color: #fecaca; padding: 4px 9px; font-size: 12px; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+    .hidden { display: none !important; }
+
+    /* Login card */
+    .login-wrap {
+      max-width: 380px;
+      margin: 72px auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+    .login-wrap h2 { margin: 0 0 6px; font-size: 18px; }
+    .login-wrap p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+    .login-wrap input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+    .err { color: #f87171; font-size: 12.5px; margin-bottom: 8px; }
+
+    /* KPI cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .kpi-val { font-size: 24px; font-weight: 800; line-height: 1.2; }
+    .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+    .kpi-val.ok { color: var(--ok); }
+    .kpi-val.warn { color: var(--warn); }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 640px; }
+    th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: var(--card-alt); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.3px; }
+    tr:last-child td { border-bottom: none; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .pill.pro { background: #f59e0b; color: #1e1b0a; }
+    .pill.free { background: #334155; color: #e2e8f0; }
+    .pill.paid { background: #14532d; color: #86efac; }
+    .pill.pending { background: #451a03; color: #fde68a; }
+    .actions-cell { display: flex; gap: 6px; }
+    .empty { padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+    .note-box {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">ADMIN</span>
+      <h1>Thống kê sử dụng — Kiểm Tra Ván Khuôn</h1>
+    </div>
+    <div class="top-actions">
+      <a class="btn" href="/">← Về web chính</a>
+      <button type="button" id="refreshBtn" class="btn hidden">↻ Làm mới</button>
+      <button type="button" id="logoutBtn" class="btn hidden">Đăng xuất</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="loginView" class="login-wrap">
+      <h2>Đăng nhập Quản trị</h2>
+      <p>Nhập mật khẩu quản trị (biến môi trường <code>VK_ADMIN_PASSWORD</code>).</p>
+      <div id="loginErr" class="err hidden"></div>
+      <form id="loginForm">
+        <input type="password" id="adminPwd" placeholder="Mật khẩu quản trị" required />
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:9px;">Đăng nhập</button>
+      </form>
+    </div>
+
+    <div id="dashView" class="hidden">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="users">👥 Tài khoản</button>
+        <button type="button" class="tab-btn" data-tab="orders">💳 Đơn hàng VietQR</button>
+        <button type="button" class="tab-btn" data-tab="events">🕒 Hoạt động gần đây</button>
+      </div>
+
+      <div id="tab-users" class="panel"></div>
+      <div id="tab-orders" class="panel hidden"></div>
+      <div id="tab-events" class="panel hidden"></div>
+
+      <div class="note-box">
+        <strong>Lưu ý:</strong> Số liệu lưu trong SQLite (<code>data/app.db</code>). Trên gói Render Free, ổ đĩa sẽ reset khi redeploy hoặc container khởi động lại. Để lưu lịch sử vĩnh viễn khi bán thật, có thể nối PostgreSQL miễn phí (Supabase/Neon). Đổi mật khẩu mặc định bằng biến môi trường <code>VK_ADMIN_PASSWORD</code> trên Render.
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const EVENT_LABELS = {
+      visit: "Mở trang web",
+      calc: "Tính toán",
+      register: "Đăng ký tài khoản",
+      export_word: "Xuất Word (.docx)",
+      export_ifc: "Xuất Revit (.ifc)",
+      parse_pdf: "Nhập PDF tự động",
+      pro_paid: "Kích hoạt Pro",
+    };
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function fmtTime(iso) {
+      if (!iso) return "-";
+      try { return new Date(iso).toLocaleString("vi-VN"); } catch (_) { return iso; }
+    }
+    function fmtVnd(n) {
+      return Number(n || 0).toLocaleString("vi-VN") + "đ";
+    }
+
+    function showLogin() {
+      document.getElementById("loginView").classList.remove("hidden");
+      document.getElementById("dashView").classList.add("hidden");
+      document.getElementById("refreshBtn").classList.add("hidden");
+      document.getElementById("logoutBtn").classList.add("hidden");
+    }
+
+    function showDash() {
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("dashView").classList.remove("hidden");
+      document.getElementById("refreshBtn").classList.remove("hidden");
+      document.getElementById("logoutBtn").classList.remove("hidden");
+    }
+
+    async function loadStats() {
+      const res = await fetch("/api/admin/stats");
+      if (res.status === 401) { showLogin(); return; }
+      const data = await res.json();
+      showDash();
+      renderStats(data);
+    }
+
+    function renderStats(data) {
+      const s = data.summary;
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">Lượt mở web</div>
+          <div class="kpi-val">${s.total_visits}</div>
+          <div class="kpi-sub">Hôm nay: ${s.visits_today} &bull; Khách riêng: ${s.unique_visitors}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Lượt tính toán</div>
+          <div class="kpi-val">${s.total_calcs}</div>
+          <div class="kpi-sub">Sàn / Dầm / Cột / Vách</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Tài khoản đăng ký</div>
+          <div class="kpi-val">${s.total_users}</div>
+          <div class="kpi-sub">Pro: ${s.pro_users} &bull; Free: ${s.free_users}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Xuất Word / Revit</div>
+          <div class="kpi-val ok">${s.total_word_exports} / ${s.total_ifc_exports}</div>
+          <div class="kpi-sub">Word (.docx) / Revit (.ifc)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Nhập bản vẽ PDF</div>
+          <div class="kpi-val">${s.total_pdf_parses}</div>
+          <div class="kpi-sub">Quét tự động</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Doanh thu đã duyệt</div>
+          <div class="kpi-val warn">${fmtVnd(s.total_revenue_vnd)}</div>
+          <div class="kpi-sub">Đã duyệt: ${s.paid_orders} &bull; Chờ: ${s.pending_orders}</div>
+        </div>
+      `;
+
+      // Users table
+      const uWrap = document.getElementById("tab-users");
+      if (!data.users.length) {
+        uWrap.innerHTML = `<div class="empty">Chưa có người dùng nào đăng ký.</div>`;
+      } else {
+        uWrap.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Họ tên</th><th>Email</th><th>Gói</th><th>Word Free</th><th>Ngày tạo</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody>
+              ${data.users.map(u => `
+                <tr>
+                  <td>#${u.id}</td>
+                  <td>${esc(u.full_name)}</td>
+                  <td>${esc(u.email)}</td>
+                  <td>${u.is_pro ? `<span class="pill pro">PRO • ${u.pro_days_left}n</span>` : `<span class="pill free">FREE</span>`}</td>
+                  <td>${u.free_word_used}/${u.free_word_limit}</td>
+                  <td>${fmtTime(u.created_at)}</td>
+                  <td class="actions-cell">
+                    <button type="button" class="btn btn-ok" data-grant="${u.id}" data-days="30">+30n Pro</button>
+                    ${u.is_pro ? `<button type="button" class="btn btn-bad" data-grant="${u.id}" data-days="0">Hủy Pro</button>` : ""}
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>`;
+        uWrap.querySelectorAll("[data-grant]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const uid = Number(btn.dataset.grant);
+            const days = Number(btn.dataset.days);
+            await fetch("/api/admin/set-pro", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user_id: uid, days }),
+            });
+            loadStats();
+          });
+        });
+      }
+
+      // Orders table
+      const oWrap = document.getElementById("tab-orders");
+      if (!data.orders.length) {
+        oWrap.innerHTML = `<div class="empty">Chưa có đơn hàng VietQR nào.</div>`;
+      } else {
+        oWrap.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Mã đơn</th><th>Email</th><th>Gói</th><th>Số tiền</th><th>Trạng thái</th><th>Tạo lúc</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody>
+              ${data.orders.map(o => `
+                <tr>
+                  <td><strong>${esc(o.order_code)}</strong></td>
+                  <td>${esc(o.user_email)}</td>
+                  <td>${esc(o.plan_name)}</td>
+                  <td>${fmtVnd(o.amount_vnd)}</td>
+                  <td><span class="pill ${o.status === "paid" ? "paid" : "pending"}">${o.status === "paid" ? "ĐÃ DUYỆT" : "CHỜ CK"}</span></td>
+                  <td>${fmtTime(o.created_at)}</td>
+                  <td>${o.status === "pending" ? `<button type="button" class="btn btn-ok" data-approve="${esc(o.order_code)}">✓ Duyệt Pro</button>` : fmtTime(o.paid_at)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>`;
+        oWrap.querySelectorAll("[data-approve]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            await fetch("/api/admin/approve-order", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ order_code: btn.dataset.approve }),
+            });
+            loadStats();
+          });
+        });
+      }
+
+      // Events table
+      const eWrap = document.getElementById("tab-events");
+      if (!data.recent_events.length) {
+        eWrap.innerHTML = `<div class="empty">Chưa có hoạt động nào được ghi nhận.</div>`;
+      } else {
+        eWrap.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Thời gian</th><th>Hành động</th><th>Cấu kiện / Hệ</th><th>Người dùng</th><th>Mã khách</th></tr>
+            </thead>
+            <tbody>
+              ${data.recent_events.map(ev => `
+                <tr>
+                  <td>${fmtTime(ev.created_at)}</td>
+                  <td><strong>${esc(EVENT_LABELS[ev.event_type] || ev.event_type)}</strong></td>
+                  <td>${esc([ev.element, ev.system].filter(Boolean).join(" • ") || "-")}</td>
+                  <td>${esc(ev.user_email)}</td>
+                  <td><code>${esc(ev.ip_hash || "-")}</code></td>
+                </tr>`).join("")}
+            </tbody>
+          </table>`;
+      }
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("loginErr");
+      errEl.classList.add("hidden");
+      const pwd = document.getElementById("adminPwd").value;
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pwd }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        errEl.textContent = d.detail || "Sai mật khẩu.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      document.getElementById("adminPwd").value = "";
+      loadStats();
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", loadStats);
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      await fetch("/api/admin/logout", { method: "POST" });
+      showLogin();
+    });
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const t = btn.dataset.tab;
+        ["users", "orders", "events"].forEach(k => {
+          document.getElementById("tab-" + k).classList.toggle("hidden", k !== t);
+        });
+      });
+    });
+
+    loadStats();
+  </script>
+</body>
+</html>
