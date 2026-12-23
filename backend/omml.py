@@ -12,6 +12,7 @@
 """
 
 from __future__ import annotations
+import re
 from typing import Any, Dict, List, Tuple
 
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -150,7 +151,74 @@ def _unit_n_mm2() -> List[etree._Element]:
     return [m_run("(", normal=True), m_frac(m_run("N", normal=True), m_sup(m_run("mm", normal=True), m_run("2"))), m_run(")", normal=True)]
 
 
-def build_check_pbl9_block(eq: Dict[str, Any]) -> Dict[str, Any]:
+# Tokenizer for inline OMML expressions: [f], a/b fractions (like l/400), base_sub, base^sup, numbers, units, operators
+_INLINE_UNIT_WORDS = {"mm", "cm", "m", "MPa", "Mpa", "kN", "N", "h", "daN", "kg"}
+_INLINE_ATOM_RE = re.compile(
+    r"\[([A-Za-zστρφγλμ]+(?:_[A-Za-z0-9]+)?)\]"
+    r"|([A-Za-z]+)/(\d+)"
+    r"|([A-Za-zÀ-ỹστρφγλμ]+)_([A-Za-z0-9]+)"
+    r"|([A-Za-zÀ-ỹ]+)\^([0-9]+)"
+    r"|(\d+(?:,\d+)?)\s*(m/h|kN/m\^2|N/mm\^2|mm|cm|MPa|kN|N|m)(?![A-Za-zÀ-ỹ])"
+    r"|(\s*[=≤<>×+\-]\s*)"
+    r"|(\d+(?:,\d+)?)"
+    r"|([A-Za-zστρφγλμ]+)"
+    r"|(\s+)"
+)
+
+
+def _atom_sym(base: str, sub: str | None = None) -> etree._Element:
+    el = m_run(base, normal=(base in _INLINE_UNIT_WORDS))
+    if sub is not None:
+        return m_sub(el, m_run(sub))
+    return el
+
+
+def build_inline_expr(expr: str) -> List[etree._Element]:
+    """Convert a compact inline math expression (e.g. `[f] = 3,0 mm`, `b_c × h_c`, `l/400`) to OMML elements."""
+    s = str(expr).strip()
+    out: List[etree._Element] = []
+    pos = 0
+    for m in _INLINE_ATOM_RE.finditer(s):
+        if m.start() > pos:
+            out.append(m_run(s[pos : m.start()], normal=True))
+        if m.group(1) is not None:  # [f] or [N_ty]
+            inner = m.group(1)
+            if "_" in inner:
+                b, sb = inner.split("_", 1)
+                out.append(m_parens(_atom_sym(b, sb), "[", "]"))
+            else:
+                out.append(m_parens(_atom_sym(inner), "[", "]"))
+        elif m.group(2) is not None:  # l/400
+            out.append(m_frac(m_run(m.group(2)), m_run(m.group(3))))
+        elif m.group(4) is not None:  # b_c, q_tc, k_1
+            out.append(_atom_sym(m.group(4), m.group(5)))
+        elif m.group(6) is not None:  # mm^3, m^2
+            out.append(m_sup(m_run(m.group(6), normal=(m.group(6) in _INLINE_UNIT_WORDS)), m_run(m.group(7))))
+        elif m.group(8) is not None:  # 6200 mm, 1,50 m/h
+            out.append(m_run(f"{m.group(8)} "))
+            unit = m.group(9)
+            if unit == "kN/m^2":
+                out.append(m_frac(m_run("kN", normal=True), m_sup(m_run("m", normal=True), m_run("2"))))
+            elif unit == "N/mm^2":
+                out.append(m_frac(m_run("N", normal=True), m_sup(m_run("mm", normal=True), m_run("2"))))
+            else:
+                out.append(m_run(unit, normal=True))
+        elif m.group(10) is not None:  # =, ≤, ×, +, -
+            op = m.group(10).strip()
+            out.append(m_run(f" {op} "))
+        elif m.group(11) is not None:  # number
+            out.append(m_run(m.group(11)))
+        elif m.group(12) is not None:  # identifier
+            out.append(_atom_sym(m.group(12)))
+        elif m.group(13) is not None:  # whitespace
+            out.append(m_run(" "))
+        pos = m.end()
+    if pos < len(s):
+        out.append(m_run(s[pos:], normal=True))
+    return out
+
+
+def build_check_pbl9_block(eq: Dict[str, Any], system: str = "plywood") -> Dict[str, Any]:
     """Build structured PBL9 PDF-exact equation block: {lead, intro, lines, compare, conclusion_aspect}."""
     kind = eq.get("kind")
 
@@ -280,6 +348,24 @@ def build_check_pbl9_block(eq: Dict[str, Any]) -> Dict[str, Any]:
                 "theo tiêu chuẩn ACI 347R-14 (bề mặt bê tông có công tác tô bả/hoàn thiện sau khi tháo dỡ), "
                 f"độ võng cho phép của bản mặt tấm ván khuôn nhôm được khống chế ở mức giới hạn tuyệt đối: [f] = {vn_num(def_mm, 1)} mm."
             )
+        elif dr is not None:
+            dr_s = vn_num(dr, 0)
+            face_lbl = "bề mặt lộ diện" if int(round(dr)) == 400 else "bề mặt che khuất"
+            if system == "steel":
+                intro = (
+                    "Theo tiêu chuẩn TCVN 4453:1995 (Mục 3.2.5), độ võng cho phép của tấm thép định hình "
+                    f"(có gân tăng cứng) và hệ xà gồ / gông đỡ (1 lớp) được khống chế theo nhịp tính toán: [f] = l/{dr_s} ({face_lbl})."
+                )
+            elif system == "aluminum":
+                intro = (
+                    "Đối với thanh gông thép hộp đỡ ngoài hệ ván khuôn nhôm, độ võng cho phép được kiểm tra "
+                    f"theo tiêu chuẩn TCVN 4453:1995 (Mục 3.2.5): [f] = l/{dr_s}."
+                )
+            else:
+                intro = (
+                    "Theo tiêu chuẩn TCVN 4453:1995 (Mục 3.2.5), độ võng cho phép của bộ phận ván khuôn "
+                    f"gỗ phủ phim và hệ xà gồ đỡ (2 lớp) được khống chế theo nhịp tính toán: [f] = l/{dr_s} ({face_lbl})."
+                )
 
         line_cond = [m_sub(m_run("f"), m_run("max")), m_run(" ≤ "), m_parens(m_run("f"), "[", "]")]
         lim_sym = (

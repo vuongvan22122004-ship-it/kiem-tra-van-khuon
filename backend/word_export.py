@@ -24,7 +24,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
 
 from backend.diagram import generate_diagram_png
-from backend.omml import append_omath_inline, append_omath_para, build_check_pbl9_block
+from backend.omml import append_omath_inline, append_omath_para, build_check_pbl9_block, build_inline_expr
 
 FONT_NAME = "Times New Roman"
 BLACK = RGBColor(0x00, 0x00, 0x00)
@@ -124,6 +124,43 @@ def _add_math_runs(
     if pos < len(s):
         r_tail = paragraph.add_run(s[pos:])
         _set_run_font(r_tail, size_pt=size_pt, bold=bold, italic=italic, color=color)
+
+
+# Match inline mathematical expressions to upgrade into native Word OMML <m:oMath>
+_RICH_MATH_RE = re.compile(
+    r"(\[[A-Za-zστρφγλμ]+(?:_[A-Za-z0-9]+)?\]\s*=\s*(?:[A-Za-z]+/\d+|\d+(?:,\d+)?\s*(?:mm|cm|MPa|kN|m/h|m)))"
+    r"|(\b[A-Za-zστρφγλμ]+_[A-Za-z0-9]+\s*×\s*[A-Za-zστρφγλμ]+_[A-Za-z0-9]+\b)"
+    r"|(\b(?:[A-Za-zστρφγλμ]+_[A-Za-z0-9]+|[VEJWRNSPf])\s*=\s*\d+(?:,\d+)?\s*(?:m/h|kN/m\^2|N/mm\^2|mm|cm|MPa|kN|N|m)?)"
+    r"|(\bl/\d+\b)"
+    r"|(\b[A-Za-zστρφγλμ]+_[A-Za-z0-9]+\b)"
+    r"|(\b(?:mm|cm|m)\^[234]\b)"
+    r"|(\[[A-Za-zστρφγλμ]+\])"
+)
+
+
+def _add_rich_math_runs(
+    paragraph,
+    text: str,
+    size_pt: float = 13.0,
+    bold: bool = False,
+    italic: bool = False,
+    color: RGBColor = BLACK,
+):
+    """Emit Vietnamese prose in Times New Roman and inline math expressions as native Word OMML <m:oMath>."""
+    s = str(text)
+    pos = 0
+    for m in _RICH_MATH_RE.finditer(s):
+        if m.start() > pos:
+            _add_math_runs(paragraph, s[pos : m.start()], size_pt=size_pt, bold=bold, italic=italic, color=color)
+        expr = m.group(0).strip()
+        # Keep trailing space if matched inside a regex group with unit missing
+        append_omath_inline(paragraph, build_inline_expr(expr))
+        if m.group(0).endswith(" "):
+            r_sp = paragraph.add_run(" ")
+            _set_run_font(r_sp, size_pt=size_pt, bold=bold, italic=italic, color=color)
+        pos = m.end()
+    if pos < len(s):
+        _add_math_runs(paragraph, s[pos:], size_pt=size_pt, bold=bold, italic=italic, color=color)
 
 
 def _set_cell_margins(cell, top=60, bottom=60, left=75, right=75):
@@ -326,14 +363,14 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
                 color=BLACK,
             )
 
-    # 1. Input specs & Material properties
+    # 1. Input specs & Material properties (inline expressions rendered as native Word Equations)
     _add_heading(doc, "1. Thông số ván khuôn và đặc trưng vật liệu", level=2)
     for item in result["summary_inputs"]:
         p_in = doc.add_paragraph()
         p_in.paragraph_format.first_line_indent = Cm(1.0)
         p_in.paragraph_format.space_before = Pt(0)
         p_in.paragraph_format.space_after = Pt(1.5)
-        _add_math_runs(p_in, f"{item['label']}: {vn_str(item['value'])}", size_pt=13.0)
+        _add_rich_math_runs(p_in, f"{item['label']}: {vn_str(item['value'])}", size_pt=13.0)
 
     _add_caption(doc, "Bảng 1: Thông số kỹ thuật và đặc trưng tiết diện các bộ phận ván khuôn")
     sec_rows = [
@@ -414,11 +451,11 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         p_meta.paragraph_format.first_line_indent = Cm(1.0)
         p_meta.paragraph_format.space_before = Pt(0)
         p_meta.paragraph_format.space_after = Pt(3)
-        _add_math_runs(p_meta, f"Sơ đồ tính và đặc trưng tiết diện: {vn_str(grp['meta'])}", size_pt=13.0, color=BLACK)
+        _add_rich_math_runs(p_meta, f"Sơ đồ tính và đặc trưng tiết diện: {vn_str(grp['meta'])}", size_pt=13.0, color=BLACK)
 
         for c in grp["checks"]:
             if c.get("eq"):
-                blk = build_check_pbl9_block(c["eq"])
+                blk = build_check_pbl9_block(c["eq"], system=result.get("system", "plywood"))
                 lead_text = blk["lead"]
                 intro_text = blk["intro"]
                 eq_lines = blk["lines"]
@@ -439,14 +476,14 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
             p_lead.paragraph_format.keep_with_next = True
             _add_math_runs(p_lead, lead_text, size_pt=13.0, bold=False, color=RED)
 
-            # Optional ACI 347R-14 paragraph for aluminum deflection
+            # Standard deflection intro (TCVN 4453:1995 for wood/steel, ACI 347R-14 for aluminum panels)
             if intro_text:
                 p_intro = doc.add_paragraph()
                 p_intro.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
                 p_intro.paragraph_format.first_line_indent = Cm(1.0)
                 p_intro.paragraph_format.space_before = Pt(0)
                 p_intro.paragraph_format.space_after = Pt(2)
-                _add_math_runs(p_intro, intro_text, size_pt=13.0, color=BLACK)
+                _add_rich_math_runs(p_intro, intro_text, size_pt=13.0, color=BLACK)
 
             # Centered OMML equations with `×` and `,`
             if eq_lines:
