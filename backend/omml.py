@@ -1,13 +1,16 @@
-"""Native Microsoft Word Equation (OMML <m:oMath>) builder using lxml.etree.
+"""Native Microsoft Word Equation (OMML <m:oMath>) builder matching PBL9 thesis format.
 
-Generates real editable Word equations with stacked fractions (`<m:f>`),
-subscripts (`<m:sSub>`), superscripts (`<m:sSup>`), and delimiters (`<m:d>`)
-in Cambria Math — zero ugly `1/128*q_tc*l^4/(E*J)` slash text.
+- Uses genuine editable Word equations (<m:oMathPara><m:oMath>) in Cambria Math.
+- Uses multiplication sign `×` everywhere (ZERO middle-dot `·`).
+- Center-aligns every display equation block (`m:jc val="center"` + `WD_ALIGN_PARAGRAPH.CENTER`).
+- Breaks bending checks into PBL9 step-by-step lines: formula → M_max → σ_max ≤ [f].
 """
 
 from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Cm
 from lxml import etree
 
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -98,8 +101,12 @@ def m_parens(inner: List[etree._Element] | etree._Element, beg: str = "(", end: 
     return d
 
 
-def append_omath_para(paragraph, elements: List[etree._Element], jc: str = "left"):
-    """Append a display-style OMML equation block (<m:oMathPara><m:oMath>) to a docx paragraph."""
+def append_omath_para(paragraph, elements: List[etree._Element], jc: str = "center"):
+    """Append a centered display-style OMML equation block (<m:oMathPara><m:oMath>) to a docx paragraph."""
+    if jc == "center":
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        paragraph.paragraph_format.left_indent = Cm(0)
+        paragraph.paragraph_format.first_line_indent = Cm(0)
     omp = _el(f"{M}oMathPara")
     ompp = _el(f"{M}oMathParaPr")
     ompp.append(_el(f"{M}jc", {f"{M}val": jc}))
@@ -118,8 +125,8 @@ def _fmt_frac_pair(label: str) -> Tuple[str, str]:
     return "1", label.strip()
 
 
-def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], List[etree._Element]]:
-    """Build (formula_omml_elements, substitution_omml_elements) from structured check `eq` dict."""
+def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]:
+    """Build step-by-step centered OMML equation lines matching the PBL9 reference thesis."""
     kind = eq.get("kind")
 
     if kind == "bending":
@@ -130,37 +137,48 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
         W_val = eq["W"]
         sig = eq["value"]
         f_lim = eq["limit"]
+        cmp_sym = "≤" if sig <= f_lim + 1e-9 else ">"
 
-        k_prefix = [m_run(kM_den), m_run("·")] if kM_num == "1" else []
-        num_sym = [m_sub(m_run("q"), m_run("tt")), m_run("·"), m_sup(m_run("l"), m_run("2"))]
+        # Line 1: σ_max = M_max / W ≤ [f]
+        line_formula = [
+            m_sub(m_run("σ"), m_run("max")),
+            m_run(" = "),
+            m_frac(m_sub(m_run("M"), m_run("max")), m_run("W")),
+            m_run(" ≤ "),
+            m_parens(m_run("f"), "[", "]"),
+        ]
+
+        # Line 2: M_max = (q_tt × l²) / k_den = (q_tt_val × l_val²) / k_den = M_val (N.mm)
+        num_sym = [m_sub(m_run("q"), m_run("tt")), m_run(" × "), m_sup(m_run("l"), m_run("2"))]
+        num_val = [m_run(f"{q_tt:.4f}"), m_run(" × "), m_sup(m_run(f"{l_mm:.0f}"), m_run("2"))]
         if kM_num != "1":
-            num_sym = [m_run(kM_num), m_run("·")] + num_sym
-        formula = [
+            num_sym = [m_run(kM_num), m_run(" × ")] + num_sym
+            num_val = [m_run(kM_num), m_run(" × ")] + num_val
+        line_moment = [
+            m_sub(m_run("M"), m_run("max")),
+            m_run(" = "),
+            m_frac(num_sym, m_run(kM_den)),
+            m_run(" = "),
+            m_frac(num_val, m_run(kM_den)),
+            m_run(f" = {M_val:,.1f} "),
+            m_run("(N.mm)", normal=True),
+        ]
+
+        # Line 3: σ_max = M_max / W = M_val / W_val = sig (MPa) ≤ [f] = f_lim (MPa)
+        line_stress = [
             m_sub(m_run("σ"), m_run("max")),
             m_run(" = "),
             m_frac(m_sub(m_run("M"), m_run("max")), m_run("W")),
             m_run(" = "),
-            m_frac(num_sym, k_prefix + [m_run("W")]),
-            m_run(" ≤ "),
-            m_parens(m_run("f"), "[", "]"),
-        ]
-        subst = [
-            m_sub(m_run("σ"), m_run("max")),
-            m_run(" = "),
-            m_frac(
-                [m_run(f"{q_tt:.4f}"), m_run(" × "), m_sup(m_run(f"{l_mm:.0f}"), m_run("2"))],
-                [m_run(kM_den), m_run(" × "), m_run(f"{W_val:,.2f}")],
-            ),
-            m_run(" = "),
             m_frac(m_run(f"{M_val:,.1f}"), m_run(f"{W_val:,.2f}")),
             m_run(f" = {sig:.2f} "),
             m_run("MPa", normal=True),
-            m_run(f" {'≤' if sig <= f_lim + 1e-9 else '>'} "),
+            m_run(f" {cmp_sym} "),
             m_parens(m_run("f"), "[", "]"),
             m_run(f" = {f_lim:.1f} "),
             m_run("MPa", normal=True),
         ]
-        return formula, subst
+        return [line_formula, line_moment, line_stress]
 
     if kind == "shear":
         kQ_str = eq["kQ_str"]
@@ -171,20 +189,21 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
         t_mm = eq["t"]
         tau = eq["value"]
         tau_lim = eq["limit"]
+        cmp_sym = "≤" if tau <= tau_lim + 1e-9 else ">"
 
-        formula = [
+        line_formula = [
             m_sub(m_run("τ"), m_run("max")),
             m_run(" = "),
-            m_frac([m_run("3·"), m_sub(m_run("Q"), m_run("max"))], [m_run("2·b·t")]),
+            m_frac([m_run("3 × "), m_sub(m_run("Q"), m_run("max"))], [m_run("2 × b × t")]),
             m_run(" = "),
             m_frac(
-                [m_run(f"3·{kQ_str}·"), m_sub(m_run("q"), m_run("tt")), m_run("·l")],
-                [m_run("2·b·t")],
+                [m_run(f"3 × {kQ_str} × "), m_sub(m_run("q"), m_run("tt")), m_run(" × l")],
+                [m_run("2 × b × t")],
             ),
             m_run(" ≤ "),
             m_parens(m_run("τ"), "[", "]"),
         ]
-        subst = [
+        line_subst = [
             m_sub(m_run("Q"), m_run("max")),
             m_run(f" = {kQ_str} × {q_tt:.4f} × {l_mm:.0f} = {Q_val:,.1f} "),
             m_run("N", normal=True),
@@ -194,12 +213,12 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
             m_frac([m_run(f"3 × {Q_val:,.1f}")], [m_run(f"2 × {b_mm:.0f} × {t_mm:.0f}")]),
             m_run(f" = {tau:.3f} "),
             m_run("MPa", normal=True),
-            m_run(f" {'≤' if tau <= tau_lim + 1e-9 else '>'} "),
+            m_run(f" {cmp_sym} "),
             m_parens(m_run("τ"), "[", "]"),
             m_run(f" = {tau_lim:.2f} "),
             m_run("MPa", normal=True),
         ]
-        return formula, subst
+        return [line_formula, line_subst]
 
     if kind == "deflection":
         nf, df = _fmt_frac_pair(eq["kf_str"])
@@ -211,22 +230,23 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
         f_lim = eq["limit"]
         dr = eq.get("deflection_ratio")
         def_mm = eq.get("def_limit_mm")
+        cmp_sym = "≤" if f_val <= f_lim + 1e-9 else ">"
 
         lim_sym = (
             [m_parens(m_run("f"), "[", "]"), m_run(f" = {def_mm:.1f} "), m_run("mm", normal=True)]
             if def_mm is not None
             else [m_parens(m_run("f"), "[", "]"), m_run(" = "), m_frac(m_run("l"), m_run(f"{dr:.0f}"))]
         )
-        formula = [
+        line_formula = [
             m_sub(m_run("f"), m_run("max")),
             m_run(" = "),
             m_frac(m_run(nf), m_run(df)),
-            m_run("·"),
-            m_frac([m_sub(m_run("q"), m_run("tc")), m_run("·"), m_sup(m_run("l"), m_run("4"))], m_run("E·J")),
+            m_run(" × "),
+            m_frac([m_sub(m_run("q"), m_run("tc")), m_run(" × "), m_sup(m_run("l"), m_run("4"))], m_run("E × J")),
             m_run(" ≤ "),
         ] + lim_sym
 
-        subst = [
+        line_subst = [
             m_sub(m_run("f"), m_run("max")),
             m_run(" = "),
             m_frac(m_run(nf), m_run(df)),
@@ -237,12 +257,12 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
             ),
             m_run(f" = {f_val:.3f} "),
             m_run("mm", normal=True),
-            m_run(f" {'≤' if f_val <= f_lim + 1e-9 else '>'} "),
+            m_run(f" {cmp_sym} "),
             m_parens(m_run("f"), "[", "]"),
             m_run(f" = {f_lim:.3f} "),
             m_run("mm", normal=True),
         ]
-        return formula, subst
+        return [line_formula, line_subst]
 
     if kind == "prop_buckling":
         mu = eq["mu"]
@@ -254,17 +274,18 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
         fy = eq["fy"]
         load_kn = eq["value"]
         cap_kn = eq["limit"]
+        cmp_sym = "≤" if load_kn <= cap_kn + 1e-9 else ">"
 
-        formula = [
+        line_formula = [
             m_run("λ = "),
-            m_frac([m_run("μ·"), m_sub(m_run("l"), m_run("0"))], m_run("i")),
+            m_frac([m_run("μ × "), m_sub(m_run("l"), m_run("0"))], m_run("i")),
             m_run(" ;   "),
             m_run("P ≤ "),
             m_parens(m_run("P"), "[", "]"),
-            m_run(" = φ·A·"),
+            m_run(" = φ × A × "),
             m_sub(m_run("R"), m_run("y")),
         ]
-        subst = [
+        line_subst = [
             m_run("λ = "),
             m_frac([m_run(f"{mu:.2f} × {l_work:.0f}")], [m_run(f"{i_rad:.2f}")]),
             m_run(f" = {lam:.2f} ⇒ φ = {phi:.4f} ;  "),
@@ -273,11 +294,11 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
             m_frac([m_run(f"{phi:.4f} × {A_val:.2f} × {fy:.0f}")], [m_sup(m_run("10"), m_run("3"))]),
             m_run(f" = {cap_kn:.2f} "),
             m_run("kN", normal=True),
-            m_run(f"  ({load_kn:.2f} {'≤' if load_kn <= cap_kn + 1e-9 else '>'} {cap_kn:.2f} "),
+            m_run(f"  ({load_kn:.2f} {cmp_sym} {cap_kn:.2f} "),
             m_run("kN", normal=True),
             m_run(")"),
         ]
-        return formula, subst
+        return [line_formula, line_subst]
 
     if kind == "prop_simple":
         q = eq["q"]
@@ -286,54 +307,56 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
         n_div = eq.get("n_div", 1)
         val = eq["value"]
         lim = eq["limit"]
+        cmp_sym = "≤" if val <= lim + 1e-9 else ">"
         if n_div > 1:
-            formula = [
+            line_formula = [
                 m_run("N = "),
-                m_frac([m_sub(m_run("q"), m_run("tt")), m_run("·"), m_sub(m_run("b"), m_run("d")), m_run("·"), m_sub(m_run("l"), m_run("2"))], m_sub(m_run("n"), m_run("chống"))),
+                m_frac([m_sub(m_run("q"), m_run("tt")), m_run(" × "), m_sub(m_run("b"), m_run("d")), m_run(" × "), m_sub(m_run("l"), m_run("2"))], m_sub(m_run("n"), m_run("chống"))),
                 m_run(" ≤ "),
                 m_parens(m_run("N"), "[", "]"),
             ]
-            subst = [
+            line_subst = [
                 m_run("N = "),
                 m_frac([m_run(f"{q:.3f} × {a:.2f} × {b:.2f}")], [m_run(str(n_div))]),
                 m_run(f" = {val:.2f} "),
                 m_run("kN", normal=True),
-                m_run(f" {'≤' if val <= lim + 1e-9 else '>'} "),
+                m_run(f" {cmp_sym} "),
                 m_parens(m_run("N"), "[", "]"),
                 m_run(f" = {lim:.1f} "),
                 m_run("kN", normal=True),
             ]
         else:
-            formula = [
+            line_formula = [
                 m_run("N = "),
                 m_sub(m_run("q"), m_run("tt")),
-                m_run("·"),
+                m_run(" × "),
                 m_parens([m_sub(m_run("l"), m_run("a")), m_run(" × "), m_sub(m_run("l"), m_run("b"))]),
                 m_run(" ≤ "),
                 m_parens(m_run("N"), "[", "]"),
             ]
-            subst = [
+            line_subst = [
                 m_run(f"N = {q:.3f} × ({a:.2f} × {b:.2f}) = {val:.2f} "),
                 m_run("kN", normal=True),
-                m_run(f" {'≤' if val <= lim + 1e-9 else '>'} "),
+                m_run(f" {cmp_sym} "),
                 m_parens(m_run("N"), "[", "]"),
                 m_run(f" = {lim:.1f} "),
                 m_run("kN", normal=True),
             ]
-        return formula, subst
+        return [line_formula, line_subst]
 
     if kind == "tie_circle":
         ft = eq["ft"]
         d = eq["d"]
         val = eq["value"]
         lim = eq["limit"]
-        formula = [
+        cmp_sym = "≤" if val <= lim + 1e-9 else ">"
+        line_formula = [
             m_run("S ≤ "),
             m_parens(m_run("S"), "[", "]"),
             m_run(" = "),
-            m_frac([m_sub(m_run("f"), m_run("t")), m_run("·π·"), m_sup(m_run("d"), m_run("2"))], m_run("4")),
+            m_frac([m_sub(m_run("f"), m_run("t")), m_run(" × π × "), m_sup(m_run("d"), m_run("2"))], m_run("4")),
         ]
-        subst = [
+        line_subst = [
             m_parens(m_run("S"), "[", "]"),
             m_run(" = "),
             m_frac([m_run(f"{ft:.0f} × π × "), m_sup(m_run(f"{d:.0f}"), m_run("2"))], [m_run("4 × "), m_sup(m_run("10"), m_run("3"))]),
@@ -341,10 +364,10 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
             m_run("kN", normal=True),
             m_run(f"  ;  S = {val:.2f} "),
             m_run("kN", normal=True),
-            m_run(f" {'≤' if val <= lim + 1e-9 else '>'} {lim:.2f} "),
+            m_run(f" {cmp_sym} {lim:.2f} "),
             m_run("kN", normal=True),
         ]
-        return formula, subst
+        return [line_formula, line_subst]
 
     if kind == "flat_tie":
         fy = eq["fy"]
@@ -356,7 +379,8 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
         a_net = eq["a_net"]
         val = eq["value"]
         lim = eq["limit"]
-        formula = [
+        cmp_sym = "≤" if val <= lim + 1e-9 else ">"
+        line_formula = [
             m_run("f = "),
             m_frac(m_sub(m_run("f"), m_run("y")), m_sub(m_run("γ"), m_run("m"))),
             m_run(" ;  "),
@@ -364,33 +388,40 @@ def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], Lis
             m_parens(m_run("N"), "[", "]"),
             m_run(" = "),
             m_sub(m_run("A"), m_run("net")),
-            m_run("·f"),
+            m_run(" × f"),
         ]
-        subst = [
+        line_subst = [
             m_run("f = "),
             m_frac(m_run(f"{fy:.0f}"), m_run(f"{gm:.2f}")),
             m_run(f" = {f_la:.2f} "),
             m_run("MPa", normal=True),
-            m_run(f" ;  "),
+            m_run(" ;  "),
             m_sub(m_run("A"), m_run("net")),
-            m_run(f" = ({b:.0f}−{d_hole:.0f})×{t:.1f} = {a_net:.1f} "),
+            m_run(f" = ({b:.0f} − {d_hole:.0f}) × {t:.1f} = {a_net:.1f} "),
             m_sup(m_run("mm", normal=True), m_run("2")),
-            m_run(f" ;  N = {val:.2f} {'≤' if val <= lim + 1e-9 else '>'} {lim:.2f} "),
+            m_run(f" ;  N = {val:.2f} {cmp_sym} {lim:.2f} "),
             m_run("kN", normal=True),
         ]
-        return formula, subst
+        return [line_formula, line_subst]
 
     # Fallback tie_simple
     val = eq["value"]
     lim = eq["limit"]
-    formula = [m_sub(m_run("N"), m_run("ty")), m_run(" ≤ "), m_parens(m_sub(m_run("N"), m_run("ty")), "[", "]")]
-    subst = [
+    cmp_sym = "≤" if val <= lim + 1e-9 else ">"
+    line_formula = [m_sub(m_run("N"), m_run("ty")), m_run(" ≤ "), m_parens(m_sub(m_run("N"), m_run("ty")), "[", "]")]
+    line_subst = [
         m_sub(m_run("N"), m_run("ty")),
         m_run(f" = {val:.2f} "),
         m_run("kN", normal=True),
-        m_run(f" {'≤' if val <= lim + 1e-9 else '>'} "),
+        m_run(f" {cmp_sym} "),
         m_parens(m_sub(m_run("N"), m_run("ty")), "[", "]"),
         m_run(f" = {lim:.2f} "),
         m_run("kN", normal=True),
     ]
-    return formula, subst
+    return [line_formula, line_subst]
+
+
+def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], List[etree._Element]]:
+    """Backward-compatible wrapper returning (first_line, last_line)."""
+    lines = build_check_equation_lines(eq)
+    return lines[0], lines[-1]

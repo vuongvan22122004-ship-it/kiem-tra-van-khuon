@@ -25,7 +25,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
 
 from backend.diagram import generate_diagram_png
-from backend.omml import append_omath_para, build_check_equations
+from backend.omml import append_omath_para, build_check_equation_lines
 
 FONT_NAME = "Times New Roman"
 BLACK = RGBColor(0x00, 0x00, 0x00)
@@ -239,7 +239,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
     section.top_margin = Cm(2.0)
     section.bottom_margin = Cm(2.0)
     section.left_margin = Cm(3.0)
-    section.right_margin = Cm(2.0)
+    section.right_margin = Cm(1.5)
     section.header_distance = Cm(1.0)
     section.footer_distance = Cm(1.0)
 
@@ -286,7 +286,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
     for r_i, rv in enumerate(meta_rows):
         for c_i, val in enumerate(rv):
             cell = meta_tbl.rows[r_i].cells[c_i]
-            cell.width = Cm([2.5, 6.4, 2.5, 4.6][c_i])
+            cell.width = Cm([2.5, 6.7, 2.5, 4.8][c_i])
             _set_cell_margins(cell, top=50, bottom=50, left=70, right=70)
             p = cell.paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
@@ -295,7 +295,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
                 val,
                 size_pt=11.5,
                 bold=(c_i in (0, 2)) or (r_i == 2 and c_i == 3),
-                color=PASS_GREEN if (r_i == 2 and c_i == 3) else BLACK,
+                color=BLACK,
             )
 
     # 1. Input specs & Material properties (Bảng 1 matching PBL9 thesis format)
@@ -316,7 +316,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         doc,
         headers=["Bộ phận", "Tiết diện (mm)", "E (MPa)", "[f] (MPa)", "W (mm^3)", "J (mm^4)"],
         rows=sec_rows,
-        col_widths_cm=[4.5, 2.7, 2.2, 2.0, 2.3, 2.3],
+        col_widths_cm=[4.7, 2.8, 2.2, 2.1, 2.35, 2.35],
         alignments=[
             WD_ALIGN_PARAGRAPH.LEFT,
             WD_ALIGN_PARAGRAPH.CENTER,
@@ -358,7 +358,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         doc,
         headers=["STT", "Loại tải trọng", "Ký hiệu", "Hệ số vượt tải", "q_tc (kN/m^2)", "q_tt (kN/m^2)"],
         rows=load_rows,
-        col_widths_cm=[1.1, 6.7, 1.8, 2.0, 2.2, 2.2],
+        col_widths_cm=[1.1, 7.0, 1.8, 2.0, 2.3, 2.3],
         alignments=[
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.LEFT,
@@ -376,58 +376,61 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         _add_heading(doc, f"4.{g_idx}. {grp['title']}", level=3)
 
         p_meta = doc.add_paragraph()
-        p_meta.paragraph_format.left_indent = Cm(0.4)
+        p_meta.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_meta.paragraph_format.first_line_indent = Cm(1.0)
         p_meta.paragraph_format.space_before = Pt(0)
-        p_meta.paragraph_format.space_after = Pt(2)
-        _add_math_runs(p_meta, f"Đặc trưng & sơ đồ tính: {grp['meta']}", size_pt=12.0, italic=True, color=MUTED)
+        p_meta.paragraph_format.space_after = Pt(3)
+        _add_math_runs(p_meta, f"Sơ đồ tính và đặc trưng tiết diện: {grp['meta']}", size_pt=13.0, color=BLACK)
 
         for c in grp["checks"]:
             p_sub_h = doc.add_paragraph()
-            p_sub_h.paragraph_format.left_indent = Cm(0.4)
-            p_sub_h.paragraph_format.space_before = Pt(3)
-            p_sub_h.paragraph_format.space_after = Pt(1)
+            p_sub_h.paragraph_format.first_line_indent = Cm(0.5)
+            p_sub_h.paragraph_format.space_before = Pt(4)
+            p_sub_h.paragraph_format.space_after = Pt(2)
             p_sub_h.paragraph_format.keep_with_next = True
-            _add_math_runs(p_sub_h, f"- {c['name']}:", size_pt=12.5, bold=True)
+            _add_math_runs(p_sub_h, f"- {c['name']}:", size_pt=13.0, bold=True, color=BLACK)
 
             if c.get("eq"):
-                formula_els, subst_els = build_check_equations(c["eq"])
-                p_f = doc.add_paragraph()
-                p_f.paragraph_format.left_indent = Cm(0.9)
-                p_f.paragraph_format.space_before = Pt(1)
-                p_f.paragraph_format.space_after = Pt(1)
-                p_f.paragraph_format.keep_with_next = True
-                append_omath_para(p_f, formula_els, jc="left")
-
+                eq_lines = build_check_equation_lines(c["eq"])
+                for line_idx, eq_els in enumerate(eq_lines):
+                    p_eq = doc.add_paragraph()
+                    p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    p_eq.paragraph_format.left_indent = Cm(0)
+                    p_eq.paragraph_format.first_line_indent = Cm(0)
+                    p_eq.paragraph_format.space_before = Pt(1.5)
+                    p_eq.paragraph_format.space_after = Pt(2 if line_idx == len(eq_lines) - 1 else 1)
+                    if line_idx < len(eq_lines) - 1:
+                        p_eq.paragraph_format.keep_with_next = True
+                    append_omath_para(p_eq, eq_els, jc="center")
+            else:
+                p_eq_f = doc.add_paragraph()
+                p_eq_f.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_eq_f.paragraph_format.space_before = Pt(1.5)
+                p_eq_f.paragraph_format.space_after = Pt(1)
+                _add_math_runs(p_eq_f, str(c["formula"]).replace("·", " × "), size_pt=12.5, italic=True, color=BLACK)
                 p_eq = doc.add_paragraph()
-                p_eq.paragraph_format.left_indent = Cm(0.9)
+                p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_eq.paragraph_format.space_before = Pt(1)
                 p_eq.paragraph_format.space_after = Pt(2)
-                append_omath_para(p_eq, subst_els, jc="left")
-            else:
-                _add_math_runs(p_sub_h, f" {c['formula']}", size_pt=12.5, italic=True)
-                p_eq = doc.add_paragraph()
-                p_eq.paragraph_format.left_indent = Cm(0.9)
-                p_eq.paragraph_format.space_before = Pt(0)
-                p_eq.paragraph_format.space_after = Pt(2)
-                _add_math_runs(p_eq, c["substitution"], size_pt=12.0)
+                _add_math_runs(p_eq, str(c["substitution"]).replace("·", " × "), size_pt=12.5, color=BLACK)
 
             p_con = doc.add_paragraph()
-            p_con.paragraph_format.left_indent = Cm(0.9)
-            p_con.paragraph_format.space_before = Pt(0)
+            p_con.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p_con.paragraph_format.first_line_indent = Cm(1.0)
+            p_con.paragraph_format.space_before = Pt(1)
             p_con.paragraph_format.space_after = Pt(4)
             if c["passed"]:
                 _add_math_runs(
                     p_con,
-                    f"→ Đảm bảo khả năng chịu lực ({c['ratio_pct']:.1f}% giới hạn).",
-                    size_pt=12.0,
-                    bold=True,
-                    color=PASS_GREEN,
+                    f"⇒ Đảm bảo khả năng chịu lực ({c['ratio_pct']:.1f}% giới hạn).",
+                    size_pt=13.0,
+                    color=BLACK,
                 )
             else:
                 _add_math_runs(
                     p_con,
-                    f"→ Chưa đảm bảo khả năng chịu lực ({c['ratio_pct']:.1f}% giới hạn).",
-                    size_pt=12.0,
+                    f"⇒ Chưa đảm bảo khả năng chịu lực ({c['ratio_pct']:.1f}% giới hạn).",
+                    size_pt=13.0,
                     bold=True,
                     color=FAIL_RED,
                 )
@@ -453,7 +456,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         doc,
         headers=["STT", "Nội dung kiểm tra", "Giá trị tính", "Giới hạn", "Tỷ số", "Kết quả"],
         rows=sum_rows,
-        col_widths_cm=[1.1, 6.5, 2.4, 2.4, 1.7, 1.9],
+        col_widths_cm=[1.1, 6.8, 2.5, 2.5, 1.7, 1.9],
         alignments=[
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.LEFT,
@@ -474,7 +477,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         doc,
         headers=["STT", "Hạng mục vật tư", "Đơn vị", "Khối lượng", "Ghi chú"],
         rows=boq_rows,
-        col_widths_cm=[1.1, 6.7, 1.7, 2.2, 4.3],
+        col_widths_cm=[1.1, 7.0, 1.7, 2.2, 4.5],
         alignments=[
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.LEFT,
@@ -493,16 +496,16 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         p_end,
         f"Qua {result['total_checks']} nội dung kiểm tra theo tiêu chuẩn {result['standard']}, "
         f"hệ {result['element_title'].lower()} ({result['system_label']}) nêu trên đều ",
-        size_pt=12.5,
+        size_pt=13.0,
     )
     _add_math_runs(
         p_end,
         "đảm bảo khả năng chịu lực, độ võng và ổn định",
-        size_pt=12.5,
+        size_pt=13.0,
         bold=True,
-        color=PASS_GREEN,
+        color=BLACK,
     )
-    _add_math_runs(p_end, ", đủ cơ sở để triển khai biện pháp thi công.", size_pt=12.5)
+    _add_math_runs(p_end, ", đủ cơ sở để triển khai biện pháp thi công.", size_pt=13.0)
 
     sig_tbl = doc.add_table(rows=2, cols=2)
     sig_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -512,13 +515,13 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         ("NGƯỜI LẬP THUYẾT MINH", f"(Ký và ghi rõ họ tên)\n\n\n{author}"),
     ]):
         c0 = sig_tbl.rows[0].cells[c_i]
-        c0.width = Cm(8.0)
+        c0.width = Cm(8.25)
         p0 = c0.paragraphs[0]
         p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _add_math_runs(p0, title_s, size_pt=12.0, bold=True)
 
         c1 = sig_tbl.rows[1].cells[c_i]
-        c1.width = Cm(8.0)
+        c1.width = Cm(8.25)
         p1 = c1.paragraphs[0]
         p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _add_math_runs(p1, name_s, size_pt=11.5, italic=True, color=MUTED)
