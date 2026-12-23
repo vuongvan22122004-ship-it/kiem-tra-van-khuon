@@ -1,9 +1,14 @@
-"""Native Microsoft Word Equation (OMML <m:oMath>) builder matching PBL9 thesis format.
+"""Native Microsoft Word Equation (OMML <m:oMath>) builder matching PBL9 thesis PDF 100%.
 
-- Uses genuine editable Word equations (<m:oMathPara><m:oMath>) in Cambria Math.
+- Genuine editable Word equations (<m:oMathPara><m:oMath> & inline <m:oMath>) in Cambria Math.
 - Uses multiplication sign `×` everywhere (ZERO middle-dot `·`).
+- Uses Vietnamese decimal comma `,` with NO thousands separator (e.g. `118029,97`, `0,0509`, `70000`).
 - Center-aligns every display equation block (`m:jc val="center"` + `WD_ALIGN_PARAGRAPH.CENTER`).
-- Breaks bending checks into PBL9 step-by-step lines: formula → M_max → σ_max ≤ [f].
+- Matches PBL9 PDF pages 51, 53, 54:
+  * Red lead-in (`Tính theo điều kiện cường độ:` / `Tính theo điều kiện độ võng:` / ...)
+  * Centered formula → calculation lines
+  * `Ta có: <inline equation>`
+  * Red `⇨` conclusion (`về mặt cường độ` / `về mặt độ võng` / ...)
 """
 
 from __future__ import annotations
@@ -17,6 +22,14 @@ M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M = f"{{{M_NS}}}"
 W = f"{{{W_NS}}}"
+
+
+def vn_num(val: float, decimals: int = 2, strip_zeros: bool = False) -> str:
+    """Format a number using Vietnamese decimal comma `,` with NO thousands separator."""
+    s = f"{float(val):.{decimals}f}"
+    if strip_zeros and "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s.replace(".", ",")
 
 
 def _el(tag: str, attrib: Dict[str, str] | None = None) -> etree._Element:
@@ -118,6 +131,14 @@ def append_omath_para(paragraph, elements: List[etree._Element], jc: str = "cent
     paragraph._p.append(omp)
 
 
+def append_omath_inline(paragraph, elements: List[etree._Element]):
+    """Append an inline OMML equation (<m:oMath>) inside a text paragraph (e.g. `Ta có: ...`)."""
+    om = _el(f"{M}oMath")
+    for el in elements:
+        om.append(el)
+    paragraph._p.append(om)
+
+
 def _fmt_frac_pair(label: str) -> Tuple[str, str]:
     if "/" in label:
         a, b = label.split("/", 1)
@@ -125,8 +146,12 @@ def _fmt_frac_pair(label: str) -> Tuple[str, str]:
     return "1", label.strip()
 
 
-def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]:
-    """Build step-by-step centered OMML equation lines matching the PBL9 reference thesis."""
+def _unit_n_mm2() -> List[etree._Element]:
+    return [m_run("(", normal=True), m_frac(m_run("N", normal=True), m_sup(m_run("mm", normal=True), m_run("2"))), m_run(")", normal=True)]
+
+
+def build_check_pbl9_block(eq: Dict[str, Any]) -> Dict[str, Any]:
+    """Build structured PBL9 PDF-exact equation block: {lead, intro, lines, compare, conclusion_aspect}."""
     kind = eq.get("kind")
 
     if kind == "bending":
@@ -139,7 +164,6 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
         f_lim = eq["limit"]
         cmp_sym = "≤" if sig <= f_lim + 1e-9 else ">"
 
-        # Line 1: σ_max = M_max / W ≤ [f]
         line_formula = [
             m_sub(m_run("σ"), m_run("max")),
             m_run(" = "),
@@ -147,10 +171,8 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
             m_run(" ≤ "),
             m_parens(m_run("f"), "[", "]"),
         ]
-
-        # Line 2: M_max = (q_tt × l²) / k_den = (q_tt_val × l_val²) / k_den = M_val (N.mm)
         num_sym = [m_sub(m_run("q"), m_run("tt")), m_run(" × "), m_sup(m_run("l"), m_run("2"))]
-        num_val = [m_run(f"{q_tt:.4f}"), m_run(" × "), m_sup(m_run(f"{l_mm:.0f}"), m_run("2"))]
+        num_val = [m_run(vn_num(q_tt, 4)), m_run(" × "), m_sup(m_run(vn_num(l_mm, 0)), m_run("2"))]
         if kM_num != "1":
             num_sym = [m_run(kM_num), m_run(" × ")] + num_sym
             num_val = [m_run(kM_num), m_run(" × ")] + num_val
@@ -160,28 +182,36 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
             m_frac(num_sym, m_run(kM_den)),
             m_run(" = "),
             m_frac(num_val, m_run(kM_den)),
-            m_run(f" = {M_val:,.1f} "),
+            m_run(f" = {vn_num(M_val, 2)} "),
             m_run("(N.mm)", normal=True),
         ]
-
-        # Line 3: σ_max = M_max / W = M_val / W_val = sig (MPa) ≤ [f] = f_lim (MPa)
         line_stress = [
             m_sub(m_run("σ"), m_run("max")),
             m_run(" = "),
             m_frac(m_sub(m_run("M"), m_run("max")), m_run("W")),
             m_run(" = "),
-            m_frac(m_run(f"{M_val:,.1f}"), m_run(f"{W_val:,.2f}")),
-            m_run(f" = {sig:.2f} "),
-            m_run("MPa", normal=True),
-            m_run(f" {cmp_sym} "),
-            m_parens(m_run("f"), "[", "]"),
-            m_run(f" = {f_lim:.1f} "),
-            m_run("MPa", normal=True),
+            m_frac(m_run(vn_num(M_val, 2)), m_run(vn_num(W_val, 2, strip_zeros=True))),
+            m_run(f" = {vn_num(sig, 2)} "),
+            m_run("(N/", normal=True),
+            m_sup(m_run("mm", normal=True), m_run("2")),
+            m_run(")", normal=True),
         ]
-        return [line_formula, line_moment, line_stress]
+        compare = (
+            [m_sub(m_run("σ"), m_run("max")), m_run(f" = {vn_num(sig, 2)} ")]
+            + _unit_n_mm2()
+            + [m_run(f" {cmp_sym} "), m_parens(m_run("f"), "[", "]"), m_run(f" = {vn_num(f_lim, 1, strip_zeros=True)} ")]
+            + _unit_n_mm2()
+        )
+        return {
+            "lead": "Tính theo điều kiện cường độ:",
+            "intro": "",
+            "lines": [line_formula, line_moment, line_stress],
+            "compare": compare,
+            "conclusion_aspect": "về mặt cường độ",
+        }
 
     if kind == "shear":
-        kQ_str = eq["kQ_str"]
+        kQ_str = str(eq["kQ_str"]).replace(".", ",")
         q_tt = eq["q_tt"]
         l_mm = eq["l"]
         Q_val = eq["Q"]
@@ -205,20 +235,30 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
         ]
         line_subst = [
             m_sub(m_run("Q"), m_run("max")),
-            m_run(f" = {kQ_str} × {q_tt:.4f} × {l_mm:.0f} = {Q_val:,.1f} "),
-            m_run("N", normal=True),
+            m_run(f" = {kQ_str} × {vn_num(q_tt, 4)} × {vn_num(l_mm, 0)} = {vn_num(Q_val, 2)} "),
+            m_run("(N)", normal=True),
             m_run(";  "),
             m_sub(m_run("τ"), m_run("max")),
             m_run(" = "),
-            m_frac([m_run(f"3 × {Q_val:,.1f}")], [m_run(f"2 × {b_mm:.0f} × {t_mm:.0f}")]),
-            m_run(f" = {tau:.3f} "),
-            m_run("MPa", normal=True),
-            m_run(f" {cmp_sym} "),
-            m_parens(m_run("τ"), "[", "]"),
-            m_run(f" = {tau_lim:.2f} "),
-            m_run("MPa", normal=True),
+            m_frac([m_run(f"3 × {vn_num(Q_val, 2)}")], [m_run(f"2 × {vn_num(b_mm, 0)} × {vn_num(t_mm, 0)}")]),
+            m_run(f" = {vn_num(tau, 3)} "),
+            m_run("(N/", normal=True),
+            m_sup(m_run("mm", normal=True), m_run("2")),
+            m_run(")", normal=True),
         ]
-        return [line_formula, line_subst]
+        compare = (
+            [m_sub(m_run("τ"), m_run("max")), m_run(f" = {vn_num(tau, 3)} ")]
+            + _unit_n_mm2()
+            + [m_run(f" {cmp_sym} "), m_parens(m_run("τ"), "[", "]"), m_run(f" = {vn_num(tau_lim, 2, strip_zeros=True)} ")]
+            + _unit_n_mm2()
+        )
+        return {
+            "lead": "Tính theo điều kiện cắt:",
+            "intro": "",
+            "lines": [line_formula, line_subst],
+            "compare": compare,
+            "conclusion_aspect": "về mặt cắt",
+        }
 
     if kind == "deflection":
         nf, df = _fmt_frac_pair(eq["kf_str"])
@@ -232,10 +272,20 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
         def_mm = eq.get("def_limit_mm")
         cmp_sym = "≤" if f_val <= f_lim + 1e-9 else ">"
 
+        intro = ""
+        if def_mm is not None:
+            intro = (
+                "Nhằm tối ưu hóa thiết kế mà vẫn đảm bảo chất lượng công trình, "
+                "căn cứ theo thông lệ thiết kế quốc tế và tham chiếu dung sai bề mặt cấp C "
+                "theo tiêu chuẩn ACI 347R-14 (bề mặt bê tông có công tác tô bả/hoàn thiện sau khi tháo dỡ), "
+                f"độ võng cho phép của bản mặt tấm ván khuôn nhôm được khống chế ở mức giới hạn tuyệt đối: [f] = {vn_num(def_mm, 1)} mm."
+            )
+
+        line_cond = [m_sub(m_run("f"), m_run("max")), m_run(" ≤ "), m_parens(m_run("f"), "[", "]")]
         lim_sym = (
-            [m_parens(m_run("f"), "[", "]"), m_run(f" = {def_mm:.1f} "), m_run("mm", normal=True)]
+            [m_parens(m_run("f"), "[", "]")]
             if def_mm is not None
-            else [m_parens(m_run("f"), "[", "]"), m_run(" = "), m_frac(m_run("l"), m_run(f"{dr:.0f}"))]
+            else [m_parens(m_run("f"), "[", "]"), m_run(" = "), m_frac(m_run("l"), m_run(vn_num(dr, 0)))]
         )
         line_formula = [
             m_sub(m_run("f"), m_run("max")),
@@ -252,17 +302,24 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
             m_frac(m_run(nf), m_run(df)),
             m_run(" × "),
             m_frac(
-                [m_run(f"{q_tc:.4f}"), m_run(" × "), m_sup(m_run(f"{l_mm:.0f}"), m_run("4"))],
-                [m_run(f"{E_val:,.0f}"), m_run(" × "), m_run(f"{J_val:,.2f}")],
+                [m_run(vn_num(q_tc, 4)), m_run(" × "), m_sup(m_run(vn_num(l_mm, 0)), m_run("4"))],
+                [m_run(vn_num(E_val, 0)), m_run(" × "), m_run(vn_num(J_val, 2, strip_zeros=True))],
             ),
-            m_run(f" = {f_val:.3f} "),
-            m_run("mm", normal=True),
-            m_run(f" {cmp_sym} "),
-            m_parens(m_run("f"), "[", "]"),
-            m_run(f" = {f_lim:.3f} "),
-            m_run("mm", normal=True),
+            m_run(f" = {vn_num(f_val, 3)} mm"),
         ]
-        return [line_formula, line_subst]
+        compare = [
+            m_sub(m_run("f"), m_run("max")),
+            m_run(f" = {vn_num(f_val, 3)} mm {cmp_sym} "),
+            m_parens(m_run("f"), "[", "]"),
+            m_run(f" = {vn_num(f_lim, 3, strip_zeros=True)} mm"),
+        ]
+        return {
+            "lead": "Tính theo điều kiện độ võng:",
+            "intro": intro,
+            "lines": [line_cond, line_formula, line_subst],
+            "compare": compare,
+            "conclusion_aspect": "về mặt độ võng",
+        }
 
     if kind == "prop_buckling":
         mu = eq["mu"]
@@ -287,18 +344,29 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
         ]
         line_subst = [
             m_run("λ = "),
-            m_frac([m_run(f"{mu:.2f} × {l_work:.0f}")], [m_run(f"{i_rad:.2f}")]),
-            m_run(f" = {lam:.2f} ⇒ φ = {phi:.4f} ;  "),
+            m_frac([m_run(f"{vn_num(mu, 2)} × {vn_num(l_work, 0)}")], [m_run(vn_num(i_rad, 2))]),
+            m_run(f" = {vn_num(lam, 2)} ⇒ φ = {vn_num(phi, 4)} ;  "),
             m_parens(m_run("P"), "[", "]"),
             m_run(" = "),
-            m_frac([m_run(f"{phi:.4f} × {A_val:.2f} × {fy:.0f}")], [m_sup(m_run("10"), m_run("3"))]),
-            m_run(f" = {cap_kn:.2f} "),
+            m_frac([m_run(f"{vn_num(phi, 4)} × {vn_num(A_val, 2)} × {vn_num(fy, 0)}")], [m_sup(m_run("10"), m_run("3"))]),
+            m_run(f" = {vn_num(cap_kn, 2)} "),
             m_run("kN", normal=True),
-            m_run(f"  ({load_kn:.2f} {cmp_sym} {cap_kn:.2f} "),
-            m_run("kN", normal=True),
-            m_run(")"),
         ]
-        return [line_formula, line_subst]
+        compare = [
+            m_run(f"P = {vn_num(load_kn, 2)} "),
+            m_run("kN", normal=True),
+            m_run(f" {cmp_sym} "),
+            m_parens(m_run("P"), "[", "]"),
+            m_run(f" = {vn_num(cap_kn, 2)} "),
+            m_run("kN", normal=True),
+        ]
+        return {
+            "lead": "Tính theo điều kiện ổn định cột chống:",
+            "intro": "",
+            "lines": [line_formula, line_subst],
+            "compare": compare,
+            "conclusion_aspect": "về mặt ổn định",
+        }
 
     if kind == "prop_simple":
         q = eq["q"]
@@ -317,12 +385,8 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
             ]
             line_subst = [
                 m_run("N = "),
-                m_frac([m_run(f"{q:.3f} × {a:.2f} × {b:.2f}")], [m_run(str(n_div))]),
-                m_run(f" = {val:.2f} "),
-                m_run("kN", normal=True),
-                m_run(f" {cmp_sym} "),
-                m_parens(m_run("N"), "[", "]"),
-                m_run(f" = {lim:.1f} "),
+                m_frac([m_run(f"{vn_num(q, 3)} × {vn_num(a, 2)} × {vn_num(b, 2)}")], [m_run(str(n_div))]),
+                m_run(f" = {vn_num(val, 2)} "),
                 m_run("kN", normal=True),
             ]
         else:
@@ -335,14 +399,24 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
                 m_parens(m_run("N"), "[", "]"),
             ]
             line_subst = [
-                m_run(f"N = {q:.3f} × ({a:.2f} × {b:.2f}) = {val:.2f} "),
-                m_run("kN", normal=True),
-                m_run(f" {cmp_sym} "),
-                m_parens(m_run("N"), "[", "]"),
-                m_run(f" = {lim:.1f} "),
+                m_run(f"N = {vn_num(q, 3)} × ({vn_num(a, 2)} × {vn_num(b, 2)}) = {vn_num(val, 2)} "),
                 m_run("kN", normal=True),
             ]
-        return [line_formula, line_subst]
+        compare = [
+            m_run(f"N = {vn_num(val, 2)} "),
+            m_run("kN", normal=True),
+            m_run(f" {cmp_sym} "),
+            m_parens(m_run("N"), "[", "]"),
+            m_run(f" = {vn_num(lim, 1, strip_zeros=True)} "),
+            m_run("kN", normal=True),
+        ]
+        return {
+            "lead": "Tính theo điều kiện chịu nén cột chống:",
+            "intro": "",
+            "lines": [line_formula, line_subst],
+            "compare": compare,
+            "conclusion_aspect": "về mặt ổn định",
+        }
 
     if kind == "tie_circle":
         ft = eq["ft"]
@@ -359,15 +433,25 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
         line_subst = [
             m_parens(m_run("S"), "[", "]"),
             m_run(" = "),
-            m_frac([m_run(f"{ft:.0f} × π × "), m_sup(m_run(f"{d:.0f}"), m_run("2"))], [m_run("4 × "), m_sup(m_run("10"), m_run("3"))]),
-            m_run(f" = {lim:.2f} "),
-            m_run("kN", normal=True),
-            m_run(f"  ;  S = {val:.2f} "),
-            m_run("kN", normal=True),
-            m_run(f" {cmp_sym} {lim:.2f} "),
+            m_frac([m_run(f"{vn_num(ft, 0)} × π × "), m_sup(m_run(vn_num(d, 0)), m_run("2"))], [m_run("4 × "), m_sup(m_run("10"), m_run("3"))]),
+            m_run(f" = {vn_num(lim, 2)} "),
             m_run("kN", normal=True),
         ]
-        return [line_formula, line_subst]
+        compare = [
+            m_run(f"S = {vn_num(val, 2)} "),
+            m_run("kN", normal=True),
+            m_run(f" {cmp_sym} "),
+            m_parens(m_run("S"), "[", "]"),
+            m_run(f" = {vn_num(lim, 2)} "),
+            m_run("kN", normal=True),
+        ]
+        return {
+            "lead": "Tính theo điều kiện chịu kéo ty xuyên:",
+            "intro": "",
+            "lines": [line_formula, line_subst],
+            "compare": compare,
+            "conclusion_aspect": "về mặt chịu kéo",
+        }
 
     if kind == "flat_tie":
         fy = eq["fy"]
@@ -392,33 +476,57 @@ def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]
         ]
         line_subst = [
             m_run("f = "),
-            m_frac(m_run(f"{fy:.0f}"), m_run(f"{gm:.2f}")),
-            m_run(f" = {f_la:.2f} "),
-            m_run("MPa", normal=True),
-            m_run(" ;  "),
-            m_sub(m_run("A"), m_run("net")),
-            m_run(f" = ({b:.0f} − {d_hole:.0f}) × {t:.1f} = {a_net:.1f} "),
+            m_frac(m_run(vn_num(fy, 0)), m_run(vn_num(gm, 2))),
+            m_run(f" = {vn_num(f_la, 2)} "),
+            m_run("(N/", normal=True),
             m_sup(m_run("mm", normal=True), m_run("2")),
-            m_run(f" ;  N = {val:.2f} {cmp_sym} {lim:.2f} "),
+            m_run(") ;  ", normal=True),
+            m_sub(m_run("A"), m_run("net")),
+            m_run(f" = ({vn_num(b, 0)} − {vn_num(d_hole, 0)}) × {vn_num(t, 1)} = {vn_num(a_net, 1)} "),
+            m_sup(m_run("mm", normal=True), m_run("2")),
+        ]
+        compare = [
+            m_run(f"N = {vn_num(val, 2)} "),
+            m_run("kN", normal=True),
+            m_run(f" {cmp_sym} "),
+            m_parens(m_run("N"), "[", "]"),
+            m_run(f" = {vn_num(lim, 2)} "),
             m_run("kN", normal=True),
         ]
-        return [line_formula, line_subst]
+        return {
+            "lead": "Tính theo điều kiện chịu kéo thanh la thép:",
+            "intro": "",
+            "lines": [line_formula, line_subst],
+            "compare": compare,
+            "conclusion_aspect": "về mặt chịu kéo",
+        }
 
     # Fallback tie_simple
     val = eq["value"]
     lim = eq["limit"]
     cmp_sym = "≤" if val <= lim + 1e-9 else ">"
     line_formula = [m_sub(m_run("N"), m_run("ty")), m_run(" ≤ "), m_parens(m_sub(m_run("N"), m_run("ty")), "[", "]")]
-    line_subst = [
+    compare = [
         m_sub(m_run("N"), m_run("ty")),
-        m_run(f" = {val:.2f} "),
+        m_run(f" = {vn_num(val, 2)} "),
         m_run("kN", normal=True),
         m_run(f" {cmp_sym} "),
         m_parens(m_sub(m_run("N"), m_run("ty")), "[", "]"),
-        m_run(f" = {lim:.2f} "),
+        m_run(f" = {vn_num(lim, 2)} "),
         m_run("kN", normal=True),
     ]
-    return [line_formula, line_subst]
+    return {
+        "lead": "Tính theo điều kiện chịu kéo liên kết:",
+        "intro": "",
+        "lines": [line_formula],
+        "compare": compare,
+        "conclusion_aspect": "về mặt chịu kéo",
+    }
+
+
+def build_check_equation_lines(eq: Dict[str, Any]) -> List[List[etree._Element]]:
+    """Backward-compatible wrapper returning centered equation lines."""
+    return build_check_pbl9_block(eq)["lines"]
 
 
 def build_check_equations(eq: Dict[str, Any]) -> Tuple[List[etree._Element], List[etree._Element]]:

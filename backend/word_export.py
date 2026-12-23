@@ -1,14 +1,13 @@
-"""Generate Word (.docx) reports matching the PBL9 academic thesis style:
-- Font: Times New Roman, 13 pt body, 1.25 line spacing, A4 (L=3cm, R=2cm, T=2cm, B=2cm).
-- Black bold academic headings (1., 2., 3., 4., 4.1., ...).
-- True Word subscripts (`w:vertAlign w:val="subscript"`) and superscripts (`superscript`)
-  — NEVER raw `q_tc`, `q_tt`, `M_max`, `mm^3`, `mm^4`.
-- Reference thesis table structures:
-  * Bảng 1: Thông số kỹ thuật các bộ phận ván khuôn (Tiết diện, E, [f], W, J)
-  * Bảng 2: Tải trọng tác dụng (STT | Loại tải trọng | Ký hiệu | Hệ số vượt tải | q_tc | q_tt)
-  * Mục 4:  Kiểm tra từng bộ phận (Sơ đồ tính → Điều kiện cường độ → Điều kiện độ võng/ổn định → Kết luận)
-  * Bảng 3: Tổng hợp kết quả kiểm tra
-  * Bảng 4: Bóc tách sơ bộ khối lượng vật tư
+"""Generate Word (.docx) reports matching the PBL9 reference PDF 100%:
+- A4 (21.0 × 29.7 cm), margins L=3.0 cm, R=1.5 cm, T=2.0 cm, B=2.0 cm.
+- Font: Times New Roman, 13 pt body, 1.25 line spacing.
+- Header: italic left project name + italic right author, black triple bottom border.
+- Footer: black triple top border, right-aligned italic page number.
+- Pure white tables with crisp black borders, centered headers & values.
+- ALL decimal numbers formatted with Vietnamese comma `,` (NO English decimal dots `.`!).
+- Native centered OMML equations with multiplication sign `×` (ZERO `·`).
+- Red check lead-in (`Tính theo điều kiện cường độ:` / `độ võng:` / ...), `Ta có: <inline oMath>`,
+  and red `⇨` conclusion lines — identical to PBL9 PDF pages 43, 51, 53, 54.
 """
 
 from __future__ import annotations
@@ -19,26 +18,41 @@ from typing import Any, Dict, List
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
 
 from backend.diagram import generate_diagram_png
-from backend.omml import append_omath_para, build_check_equation_lines
+from backend.omml import append_omath_inline, append_omath_para, build_check_pbl9_block
 
 FONT_NAME = "Times New Roman"
 BLACK = RGBColor(0x00, 0x00, 0x00)
-MUTED = RGBColor(0x33, 0x41, 0x55)
-PASS_GREEN = RGBColor(0x16, 0x65, 0x34)
+RED = RGBColor(0xFF, 0x00, 0x00)
 FAIL_RED = RGBColor(0xB9, 0x1C, 0x1C)
-HEADER_BG = "E2E8F0"
-TOTAL_BG = "F1F5F9"
 
 # Match base_sub or base^sup tokens accurately (supports Unicode letters & Greek)
 _MATH_TOKEN_RE = re.compile(
     r"([A-Za-zÀ-ỹστρφγλμ]+)(?:_([A-Za-z0-9À-ỹ]+)|\^([0-9]+))|([0-9]+)\^([0-9]+)"
 )
+# Match English thousands-formatted numbers like 486,000.00 or 5,500 or 1,234.56
+_ENG_THOUS_RE = re.compile(r"\b(\d{1,3}(?:,\d{3})+)(?:\.(\d+))?\b")
+# Match remaining decimal numbers like 1.979 or 0.0509 (not section numbers like 4.1.2.)
+_DEC_NUM_RE = re.compile(r"(?<!\d\.)(?<![A-Za-z])(\d+)\.(\d+)(?!\.\d)(?!\.)")
+
+
+def vn_str(val: Any) -> str:
+    """Convert numbers in plain text / table cells to Vietnamese comma `,` decimal format."""
+    s = str(val)
+    if re.fullmatch(r"\s*-?\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*", s):
+        raw = s.strip().replace(",", "")
+        return raw.replace(".", ",")
+    if re.fullmatch(r"\s*-?\d+\.\d+\s*", s):
+        return s.strip().replace(".", ",")
+    # General prose: remove English thousands commas first, then convert decimal dots
+    s = _ENG_THOUS_RE.sub(lambda m: m.group(1).replace(",", "") + ("," + m.group(2) if m.group(2) else ""), s)
+    s = _DEC_NUM_RE.sub(r"\1,\2", s)
+    return s.replace("·", " × ")
 
 
 def _set_run_font(
@@ -112,12 +126,7 @@ def _add_math_runs(
         _set_run_font(r_tail, size_pt=size_pt, bold=bold, italic=italic, color=color)
 
 
-def _set_cell_shading(cell, fill_hex: str):
-    tcPr = cell._tc.get_or_add_tcPr()
-    tcPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{fill_hex}"/>'))
-
-
-def _set_cell_margins(cell, top=65, bottom=65, left=85, right=85):
+def _set_cell_margins(cell, top=60, bottom=60, left=75, right=75):
     tcPr = cell._tc.get_or_add_tcPr()
     tcMar = OxmlElement("w:tcMar")
     for side, val in (("top", top), ("bottom", bottom), ("left", left), ("right", right)):
@@ -142,13 +151,28 @@ def _set_table_borders(table, color: str = "000000", sz: str = "4"):
     ))
 
 
-def _add_page_number_field(paragraph):
-    r1 = paragraph.add_run("Trang ")
-    _set_run_font(r1, size_pt=10.5, italic=True, color=MUTED)
-    paragraph._p.append(parse_xml(f'<w:fldSimple {nsdecls("w")} w:instr="PAGE"/>'))
-    r2 = paragraph.add_run(" / ")
-    _set_run_font(r2, size_pt=10.5, italic=True, color=MUTED)
-    paragraph._p.append(parse_xml(f'<w:fldSimple {nsdecls("w")} w:instr="NUMPAGES"/>'))
+def _set_para_border(paragraph, side: str = "bottom", val: str = "thinThickThinSmallGap", sz: str = "12", color: str = "000000"):
+    pPr = paragraph._p.get_or_add_pPr()
+    pBdr = pPr.find(qn("w:pBdr"))
+    if pBdr is None:
+        pBdr = OxmlElement("w:pBdr")
+        pPr.append(pBdr)
+    edge = OxmlElement(f"w:{side}")
+    edge.set(qn("w:val"), val)
+    edge.set(qn("w:sz"), sz)
+    edge.set(qn("w:space"), "2")
+    edge.set(qn("w:color"), color)
+    pBdr.append(edge)
+
+
+def _add_page_number_only(paragraph):
+    fld = parse_xml(
+        f'<w:fldSimple {nsdecls("w")} w:instr="PAGE">'
+        f'  <w:r><w:rPr><w:rFonts w:ascii="{FONT_NAME}" w:hAnsi="{FONT_NAME}"/>'
+        f'  <w:i/><w:sz w:val="24"/></w:rPr><w:t>1</w:t></w:r>'
+        f'</w:fldSimple>'
+    )
+    paragraph._p.append(fld)
 
 
 def _add_heading(doc: Document, text: str, level: int = 2):
@@ -160,13 +184,12 @@ def _add_heading(doc: Document, text: str, level: int = 2):
     return p
 
 
-def _add_caption(doc: Document, text: str, align=WD_ALIGN_PARAGRAPH.CENTER):
+def _add_caption(doc: Document, text: str):
     p = doc.add_paragraph()
-    p.alignment = align
-    p.paragraph_format.space_before = Pt(5)
-    p.paragraph_format.space_after = Pt(3)
-    p.paragraph_format.keep_with_next = (align == WD_ALIGN_PARAGRAPH.LEFT)
-    _add_math_runs(p, text, size_pt=12.0, italic=True, color=BLACK)
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(4)
+    _add_math_runs(p, text, size_pt=12.5, italic=True, color=BLACK)
     return p
 
 
@@ -179,10 +202,11 @@ def _add_styled_table(
     highlight_rows: set[int] | None = None,
     pass_col: int | None = None,
 ):
+    """Pure white table with thin black borders matching PBL9 PDF pages 51, 53, 54."""
     table = doc.add_table(rows=1 + len(rows), cols=len(headers))
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
-    _set_table_borders(table)
+    _set_table_borders(table, color="000000", sz="4")
 
     hdr_row = table.rows[0]
     hdr_row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
@@ -190,13 +214,12 @@ def _add_styled_table(
         cell = hdr_row.cells[i]
         cell.width = Cm(col_widths_cm[i])
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-        _set_cell_shading(cell, HEADER_BG)
-        _set_cell_margins(cell)
+        _set_cell_margins(cell, top=60, bottom=60, left=70, right=70)
         p = cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
-        _add_math_runs(p, text, size_pt=11.0, bold=True, color=BLACK)
+        _add_math_runs(p, text, size_pt=12.0, bold=False, color=BLACK)
 
     for r_idx, row_data in enumerate(rows):
         row = table.rows[r_idx + 1]
@@ -205,9 +228,7 @@ def _add_styled_table(
             cell = row.cells[c_idx]
             cell.width = Cm(col_widths_cm[c_idx])
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            _set_cell_margins(cell, top=55, bottom=55, left=75, right=75)
-            if is_hl:
-                _set_cell_shading(cell, TOTAL_BG)
+            _set_cell_margins(cell, top=55, bottom=55, left=70, right=70)
 
             p = cell.paragraphs[0]
             p.alignment = alignments[c_idx]
@@ -217,16 +238,16 @@ def _add_styled_table(
             is_bold = is_hl
             if pass_col is not None and c_idx == pass_col:
                 is_bold = True
-                col_color = PASS_GREEN if "ĐẠT" in str(val) and "KHÔNG" not in str(val) else FAIL_RED
-            _add_math_runs(p, str(val), size_pt=11.0, bold=is_bold, color=col_color)
+                col_color = BLACK if ("ĐẠT" in str(val) and "KHÔNG" not in str(val)) else FAIL_RED
+            _add_math_runs(p, vn_str(val), size_pt=12.0, bold=is_bold, color=col_color)
 
     return table
 
 
 def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | None = None) -> io.BytesIO:
-    """Build A4 Word report following the PBL9 reference thesis format in Times New Roman."""
+    """Build A4 Word report matching the PBL9 reference PDF 100% (comma decimals, × sign, triple header/footer)."""
     info = project_info or {}
-    project_name = (info.get("project_name") or "Công trình Dân dụng & Công nghiệp").strip()
+    project_name = (info.get("project_name") or "PBL9.2 Tổ chức và quản lý thi công nhà cao tầng").strip()
     item_name = (info.get("item_name") or f"Kiểm tra {result['element_title'].lower()}").strip()
     author = (info.get("author") or "Kỹ sư thiết kế biện pháp").strip()
     date_str = (info.get("date") or datetime.date.today().strftime("%d/%m/%Y")).strip()
@@ -250,12 +271,19 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
     normal.font.size = Pt(13)
     normal.paragraph_format.line_spacing = 1.25
 
+    # Header matching PBL9 PDF: italic left + tab right + black triple bottom rule
     hdr_p = section.header.paragraphs[0]
-    hdr_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    _add_math_runs(hdr_p, f"{project_name}  |  {result['element_title']}", size_pt=10.5, italic=True, color=MUTED)
+    hdr_p.paragraph_format.tab_stops.add_tab_stop(Cm(16.5), WD_TAB_ALIGNMENT.RIGHT)
+    hdr_p.paragraph_format.space_after = Pt(2)
+    _add_math_runs(hdr_p, f"{project_name}\t{author}", size_pt=12.0, italic=True, color=BLACK)
+    _set_para_border(hdr_p, side="bottom", val="thinThickThinSmallGap", sz="12", color="000000")
+
+    # Footer matching PBL9 PDF: black triple top rule + right-aligned italic page number
     ftr_p = section.footer.paragraphs[0]
-    ftr_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    _add_page_number_field(ftr_p)
+    ftr_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    ftr_p.paragraph_format.space_before = Pt(2)
+    _set_para_border(ftr_p, side="top", val="thinThickThinSmallGap", sz="12", color="000000")
+    _add_page_number_only(ftr_p)
 
     # Title matching academic thesis style
     p_title = doc.add_paragraph()
@@ -268,12 +296,12 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
     p_sub.paragraph_format.space_after = Pt(8)
     _add_math_runs(
         p_sub,
-        f"HẠNG MỤC: {result['element_title']}  —  {result['system_label'].upper()}",
+        f"HẠNG MỤC: {result['element_title']} — {result['system_label'].upper()}",
         size_pt=13.0,
         bold=True,
     )
 
-    # Compact project info table (matching thesis style, clean borders)
+    # Compact project info table (white, crisp black border)
     meta_rows = [
         ["Công trình:", project_name, "Ngày lập:", date_str],
         ["Hạng mục:", item_name, "Người lập:", author],
@@ -282,7 +310,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
     meta_tbl = doc.add_table(rows=len(meta_rows), cols=4)
     meta_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     meta_tbl.autofit = False
-    _set_table_borders(meta_tbl, color="64748B", sz="4")
+    _set_table_borders(meta_tbl, color="000000", sz="4")
     for r_i, rv in enumerate(meta_rows):
         for c_i, val in enumerate(rv):
             cell = meta_tbl.rows[r_i].cells[c_i]
@@ -293,23 +321,23 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
             _add_math_runs(
                 p,
                 val,
-                size_pt=11.5,
-                bold=(c_i in (0, 2)) or (r_i == 2 and c_i == 3),
+                size_pt=12.0,
+                bold=(c_i in (0, 2)),
                 color=BLACK,
             )
 
-    # 1. Input specs & Material properties (Bảng 1 matching PBL9 thesis format)
+    # 1. Input specs & Material properties
     _add_heading(doc, "1. Thông số ván khuôn và đặc trưng vật liệu", level=2)
     for item in result["summary_inputs"]:
         p_in = doc.add_paragraph()
-        p_in.paragraph_format.left_indent = Cm(0.5)
+        p_in.paragraph_format.first_line_indent = Cm(1.0)
         p_in.paragraph_format.space_before = Pt(0)
         p_in.paragraph_format.space_after = Pt(1.5)
-        _add_math_runs(p_in, f"• {item['label']}: {item['value']}", size_pt=12.5)
+        _add_math_runs(p_in, f"{item['label']}: {vn_str(item['value'])}", size_pt=13.0)
 
-    _add_caption(doc, "Bảng 1: Thông số kỹ thuật và đặc trưng tiết diện các bộ phận ván khuôn", WD_ALIGN_PARAGRAPH.CENTER)
+    _add_caption(doc, "Bảng 1: Thông số kỹ thuật và đặc trưng tiết diện các bộ phận ván khuôn")
     sec_rows = [
-        [r["name"], r["section"], r["E"], r["R"], r["W"], r["J"]]
+        [r["name"], vn_str(r["section"]), vn_str(r["E"]), vn_str(r["R"]), vn_str(r["W"]), vn_str(r["J"])]
         for r in result.get("section_table", [])
     ]
     _add_styled_table(
@@ -320,14 +348,14 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         alignments=[
             WD_ALIGN_PARAGRAPH.LEFT,
             WD_ALIGN_PARAGRAPH.CENTER,
-            WD_ALIGN_PARAGRAPH.RIGHT,
-            WD_ALIGN_PARAGRAPH.RIGHT,
-            WD_ALIGN_PARAGRAPH.RIGHT,
-            WD_ALIGN_PARAGRAPH.RIGHT,
+            WD_ALIGN_PARAGRAPH.CENTER,
+            WD_ALIGN_PARAGRAPH.CENTER,
+            WD_ALIGN_PARAGRAPH.CENTER,
+            WD_ALIGN_PARAGRAPH.CENTER,
         ],
     )
 
-    # 2. Schematic figure (Hình 1 caption below figure)
+    # 2. Schematic figure
     _add_heading(doc, "2. Sơ đồ cấu tạo ván khuôn", level=2)
     png_buf = generate_diagram_png(result["element"], result["geometry"])
     p_img = doc.add_paragraph()
@@ -337,21 +365,26 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
     p_img.add_run().add_picture(png_buf, width=Cm(14.5))
     _add_caption(doc, f"Hình 1: Sơ đồ cấu tạo {result['element_title'].lower()} (kích thước tính bằng mm)")
 
-    # 3. Load table (matching PBL9 thesis exact columns: STT | Loại tải trọng | Ký hiệu | Hệ số vượt tải | q_tc | q_tt)
+    # 3. Load table (Vietnamese commas `,`)
     _add_heading(doc, "3. Tải trọng và tổ hợp tải trọng", level=2)
     p_ld_note = doc.add_paragraph()
+    p_ld_note.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p_ld_note.paragraph_format.first_line_indent = Cm(1.0)
     p_ld_note.paragraph_format.space_after = Pt(2)
-    _add_math_runs(p_ld_note, f"Sử dụng tiêu chuẩn {result['standard']} để xác định tải trọng thi công tác dụng lên {result['element_title'].lower()}:", size_pt=12.5)
+    _add_math_runs(
+        p_ld_note,
+        f"Sử dụng tiêu chuẩn {result['standard']} để xác định tải trọng thi công tác dụng lên {result['element_title'].lower()}:",
+        size_pt=13.0,
+    )
 
-    _add_caption(doc, f"Bảng 2: Tải trọng tác dụng lên {result['element_title'].lower()}", WD_ALIGN_PARAGRAPH.CENTER)
     load_rows = []
     hl_rows = set()
     for idx, ld in enumerate(result["loads"]):
         if ld.get("is_total"):
             hl_rows.add(idx)
-        q_tc_s = f"{ld['q_tc']:.3f}" if isinstance(ld["q_tc"], (int, float)) else str(ld["q_tc"])
-        n_s = f"{ld['n']:.1f}" if isinstance(ld["n"], (int, float)) else str(ld["n"])
-        q_tt_s = f"{ld['q_tt']:.3f}" if isinstance(ld["q_tt"], (int, float)) else str(ld["q_tt"])
+        q_tc_s = vn_str(f"{ld['q_tc']:.3f}") if isinstance(ld["q_tc"], (int, float)) else vn_str(ld["q_tc"])
+        n_s = vn_str(f"{ld['n']:.1f}") if isinstance(ld["n"], (int, float)) else vn_str(ld["n"])
+        q_tt_s = vn_str(f"{ld['q_tt']:.3f}") if isinstance(ld["q_tt"], (int, float)) else vn_str(ld["q_tt"])
         load_rows.append([str(idx + 1), ld["name"], ld.get("symbol", "-"), n_s, q_tc_s, q_tt_s])
 
     _add_styled_table(
@@ -364,13 +397,14 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
             WD_ALIGN_PARAGRAPH.LEFT,
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.CENTER,
-            WD_ALIGN_PARAGRAPH.RIGHT,
-            WD_ALIGN_PARAGRAPH.RIGHT,
+            WD_ALIGN_PARAGRAPH.CENTER,
+            WD_ALIGN_PARAGRAPH.CENTER,
         ],
         highlight_rows=hl_rows,
     )
+    _add_caption(doc, f"Bảng 2: Tải trọng tác dụng lên {result['element_title'].lower()}")
 
-    # 4. Step-by-step calculation checks matching PBL9 narrative form
+    # 4. Step-by-step checks matching PBL9 PDF pages 51, 53, 54 EXACTLY
     _add_heading(doc, "4. Tính toán và kiểm tra các bộ phận ván khuôn", level=2)
     for g_idx, grp in enumerate(result["groups"], start=1):
         _add_heading(doc, f"4.{g_idx}. {grp['title']}", level=3)
@@ -380,56 +414,84 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         p_meta.paragraph_format.first_line_indent = Cm(1.0)
         p_meta.paragraph_format.space_before = Pt(0)
         p_meta.paragraph_format.space_after = Pt(3)
-        _add_math_runs(p_meta, f"Sơ đồ tính và đặc trưng tiết diện: {grp['meta']}", size_pt=13.0, color=BLACK)
+        _add_math_runs(p_meta, f"Sơ đồ tính và đặc trưng tiết diện: {vn_str(grp['meta'])}", size_pt=13.0, color=BLACK)
 
         for c in grp["checks"]:
-            p_sub_h = doc.add_paragraph()
-            p_sub_h.paragraph_format.first_line_indent = Cm(0.5)
-            p_sub_h.paragraph_format.space_before = Pt(4)
-            p_sub_h.paragraph_format.space_after = Pt(2)
-            p_sub_h.paragraph_format.keep_with_next = True
-            _add_math_runs(p_sub_h, f"- {c['name']}:", size_pt=13.0, bold=True, color=BLACK)
-
             if c.get("eq"):
-                eq_lines = build_check_equation_lines(c["eq"])
+                blk = build_check_pbl9_block(c["eq"])
+                lead_text = blk["lead"]
+                intro_text = blk["intro"]
+                eq_lines = blk["lines"]
+                compare_els = blk["compare"]
+                aspect = blk["conclusion_aspect"]
+            else:
+                lead_text = f"Kiểm tra {c['name']}:"
+                intro_text = ""
+                eq_lines = []
+                compare_els = []
+                aspect = ""
+
+            # Red lead-in line matching PBL9 PDF exactly
+            p_lead = doc.add_paragraph()
+            p_lead.paragraph_format.first_line_indent = Cm(1.0)
+            p_lead.paragraph_format.space_before = Pt(4)
+            p_lead.paragraph_format.space_after = Pt(2)
+            p_lead.paragraph_format.keep_with_next = True
+            _add_math_runs(p_lead, lead_text, size_pt=13.0, bold=False, color=RED)
+
+            # Optional ACI 347R-14 paragraph for aluminum deflection
+            if intro_text:
+                p_intro = doc.add_paragraph()
+                p_intro.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                p_intro.paragraph_format.first_line_indent = Cm(1.0)
+                p_intro.paragraph_format.space_before = Pt(0)
+                p_intro.paragraph_format.space_after = Pt(2)
+                _add_math_runs(p_intro, intro_text, size_pt=13.0, color=BLACK)
+
+            # Centered OMML equations with `×` and `,`
+            if eq_lines:
                 for line_idx, eq_els in enumerate(eq_lines):
                     p_eq = doc.add_paragraph()
                     p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     p_eq.paragraph_format.left_indent = Cm(0)
                     p_eq.paragraph_format.first_line_indent = Cm(0)
                     p_eq.paragraph_format.space_before = Pt(1.5)
-                    p_eq.paragraph_format.space_after = Pt(2 if line_idx == len(eq_lines) - 1 else 1)
+                    p_eq.paragraph_format.space_after = Pt(1.5)
                     if line_idx < len(eq_lines) - 1:
                         p_eq.paragraph_format.keep_with_next = True
                     append_omath_para(p_eq, eq_els, jc="center")
             else:
-                p_eq_f = doc.add_paragraph()
-                p_eq_f.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_eq_f.paragraph_format.space_before = Pt(1.5)
-                p_eq_f.paragraph_format.space_after = Pt(1)
-                _add_math_runs(p_eq_f, str(c["formula"]).replace("·", " × "), size_pt=12.5, italic=True, color=BLACK)
                 p_eq = doc.add_paragraph()
                 p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_eq.paragraph_format.space_before = Pt(1)
-                p_eq.paragraph_format.space_after = Pt(2)
-                _add_math_runs(p_eq, str(c["substitution"]).replace("·", " × "), size_pt=12.5, color=BLACK)
+                _add_math_runs(p_eq, vn_str(c["substitution"]), size_pt=13.0, color=BLACK)
 
+            # `Ta có: <inline equation>` matching PBL9 PDF
+            if compare_els:
+                p_cmp = doc.add_paragraph()
+                p_cmp.paragraph_format.first_line_indent = Cm(1.0)
+                p_cmp.paragraph_format.space_before = Pt(1.5)
+                p_cmp.paragraph_format.space_after = Pt(2)
+                _add_math_runs(p_cmp, "Ta có: ", size_pt=13.0, color=BLACK)
+                append_omath_inline(p_cmp, compare_els)
+
+            # Red `⇨` conclusion line matching PBL9 PDF exactly
             p_con = doc.add_paragraph()
-            p_con.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            p_con.paragraph_format.first_line_indent = Cm(1.0)
+            p_con.paragraph_format.left_indent = Cm(0.3)
             p_con.paragraph_format.space_before = Pt(1)
             p_con.paragraph_format.space_after = Pt(4)
+            suffix = f" {aspect}" if aspect else ""
             if c["passed"]:
                 _add_math_runs(
                     p_con,
-                    f"⇒ Đảm bảo khả năng chịu lực ({c['ratio_pct']:.1f}% giới hạn).",
+                    f"⇨    {c['name']} đảm bảo khả năng chịu lực{suffix}",
                     size_pt=13.0,
-                    color=BLACK,
+                    bold=False,
+                    color=RED,
                 )
             else:
                 _add_math_runs(
                     p_con,
-                    f"⇒ Chưa đảm bảo khả năng chịu lực ({c['ratio_pct']:.1f}% giới hạn).",
+                    f"⇨    {c['name']} chưa đảm bảo khả năng chịu lực{suffix}",
                     size_pt=13.0,
                     bold=True,
                     color=FAIL_RED,
@@ -437,7 +499,6 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
 
     # 5. Summary table & BOQ
     _add_heading(doc, "5. Tổng hợp kết quả kiểm tra và khối lượng vật tư", level=2)
-    _add_caption(doc, "Bảng 3: Tổng hợp kết quả kiểm tra bền, độ võng và ổn định", WD_ALIGN_PARAGRAPH.CENTER)
     sum_rows = []
     idx = 1
     for grp in result["groups"]:
@@ -445,9 +506,9 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
             sum_rows.append([
                 str(idx),
                 c["name"],
-                f"{c['value']:.3f} {c['unit']}",
-                f"{c['limit']:.3f} {c['unit']}",
-                f"{c['ratio_pct']:.1f}%",
+                f"{vn_str(f'{c['value']:.3f}')} {c['unit']}",
+                f"{vn_str(f'{c['limit']:.3f}')} {c['unit']}",
+                f"{vn_str(f'{c['ratio_pct']:.1f}')}%",
                 "ĐẠT" if c["passed"] else "KHÔNG ĐẠT",
             ])
             idx += 1
@@ -460,17 +521,17 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         alignments=[
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.LEFT,
-            WD_ALIGN_PARAGRAPH.RIGHT,
-            WD_ALIGN_PARAGRAPH.RIGHT,
+            WD_ALIGN_PARAGRAPH.CENTER,
+            WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.CENTER,
         ],
         pass_col=5,
     )
+    _add_caption(doc, "Bảng 3: Tổng hợp kết quả kiểm tra bền, độ võng và ổn định")
 
-    _add_caption(doc, "Bảng 4: Bóc tách sơ bộ khối lượng vật tư (chưa tính hao hụt)", WD_ALIGN_PARAGRAPH.CENTER)
     boq_rows = [
-        [str(i + 1), b["item"], b["unit"], f"{b['qty']}", b["note"]]
+        [str(i + 1), b["item"], b["unit"], vn_str(b["qty"]), vn_str(b["note"])]
         for i, b in enumerate(result["boq"])
     ]
     _add_styled_table(
@@ -482,14 +543,17 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
             WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.LEFT,
             WD_ALIGN_PARAGRAPH.CENTER,
-            WD_ALIGN_PARAGRAPH.RIGHT,
+            WD_ALIGN_PARAGRAPH.CENTER,
             WD_ALIGN_PARAGRAPH.LEFT,
         ],
     )
+    _add_caption(doc, "Bảng 4: Bóc tách sơ bộ khối lượng vật tư (chưa tính hao hụt)")
 
     # 6. Conclusion & signature block
     _add_heading(doc, "6. Kết luận", level=2)
     p_end = doc.add_paragraph()
+    p_end.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p_end.paragraph_format.first_line_indent = Cm(1.0)
     p_end.paragraph_format.space_before = Pt(2)
     p_end.paragraph_format.space_after = Pt(14)
     _add_math_runs(
@@ -498,13 +562,7 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         f"hệ {result['element_title'].lower()} ({result['system_label']}) nêu trên đều ",
         size_pt=13.0,
     )
-    _add_math_runs(
-        p_end,
-        "đảm bảo khả năng chịu lực, độ võng và ổn định",
-        size_pt=13.0,
-        bold=True,
-        color=BLACK,
-    )
+    _add_math_runs(p_end, "đảm bảo khả năng chịu lực, độ võng và ổn định", size_pt=13.0, bold=True, color=BLACK)
     _add_math_runs(p_end, ", đủ cơ sở để triển khai biện pháp thi công.", size_pt=13.0)
 
     sig_tbl = doc.add_table(rows=2, cols=2)
@@ -518,13 +576,13 @@ def build_word_report(result: Dict[str, Any], project_info: Dict[str, str] | Non
         c0.width = Cm(8.25)
         p0 = c0.paragraphs[0]
         p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _add_math_runs(p0, title_s, size_pt=12.0, bold=True)
+        _add_math_runs(p0, title_s, size_pt=12.5, bold=True)
 
         c1 = sig_tbl.rows[1].cells[c_i]
         c1.width = Cm(8.25)
         p1 = c1.paragraphs[0]
         p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _add_math_runs(p1, name_s, size_pt=11.5, italic=True, color=MUTED)
+        _add_math_runs(p1, name_s, size_pt=12.0, italic=True, color=BLACK)
 
     buf = io.BytesIO()
     doc.save(buf)
