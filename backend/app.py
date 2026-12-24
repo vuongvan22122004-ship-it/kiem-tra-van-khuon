@@ -43,6 +43,7 @@ from backend.auth import (
 from backend.engine import calculate
 from backend.ifc_export import build_ifc_model
 from backend.materials import get_presets_payload
+from backend.optimizer import optimize_formwork
 from backend.pdf_parser import parse_structural_pdf
 from backend.word_export import build_word_report
 
@@ -180,6 +181,37 @@ async def api_calculate(request: Request):
         return JSONResponse({"detail": str(exc)}, status_code=400)
     except Exception as exc:
         return JSONResponse({"detail": f"Lỗi tính toán: {exc}"}, status_code=500)
+
+
+async def api_optimize(request: Request):
+    """Pro-only automatic formwork optimizer: proposes optimal 100%-passing configuration."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(
+            {
+                "detail": "Vui lòng đăng nhập để sử dụng tính năng Tự động đề xuất phương án tối ưu (Pro).",
+                "code": "AUTH_REQUIRED",
+            },
+            status_code=401,
+        )
+    if not user["is_pro"]:
+        return JSONResponse(
+            {
+                "detail": "Tự động đề xuất phương án tối ưu là tính năng dành riêng cho gói Pro.",
+                "code": "PRO_REQUIRED",
+            },
+            status_code=402,
+        )
+    element = request.path_params["element"]
+    try:
+        payload = await request.json()
+        out = optimize_formwork(element, payload)
+        log_event("optimize", element=element, system=out.get("system", ""), user_id=user["id"], client_ip=_client_ip(request))
+        return JSONResponse(out)
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"detail": f"Lỗi tối ưu phương án: {exc}"}, status_code=500)
 
 
 async def api_auth_me(request: Request):
@@ -466,6 +498,7 @@ routes = [
     Route("/api/billing/demo-confirm", api_billing_demo_confirm, methods=["POST"]),
     Route("/api/billing/webhook", api_billing_webhook, methods=["POST"]),
     Route("/api/calculate/{element}", api_calculate, methods=["POST"]),
+    Route("/api/optimize/{element}", api_optimize, methods=["POST"]),
     Route("/api/export-word/{element}", api_export_word, methods=["POST"]),
     Route("/api/export-ifc/{element}", api_export_ifc, methods=["POST"]),
     Route("/api/parse-pdf", api_parse_pdf, methods=["POST"]),

@@ -34,6 +34,7 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "badge": "Đồ án / PBL",
         "popular": False,
         "features": [
+            "Tự động đề xuất phương án tối ưu (1 click)",
             "Xuất Word (.docx) chuẩn Equation không giới hạn",
             "Xuất mô hình 3D Revit (.ifc) 2019 → mới nhất",
             "Nhập bản vẽ PDF tự động lấy kích thước",
@@ -48,6 +49,7 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "badge": "Phổ biến nhất",
         "popular": True,
         "features": [
+            "Tự động đề xuất phương án tối ưu (1 click)",
             "Xuất Word (.docx) chuẩn Equation không giới hạn",
             "Xuất mô hình 3D Revit (.ifc) 2019 → mới nhất",
             "Nhập bản vẽ PDF tự động lấy kích thước",
@@ -62,6 +64,7 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "badge": "Tiết kiệm 36%",
         "popular": False,
         "features": [
+            "Tự động đề xuất phương án tối ưu (1 click)",
             "Toàn bộ tính năng Pro không giới hạn cả năm",
             "Xuất Word & Revit (.ifc) cho mọi dự án",
             "Nhập PDF tự động không giới hạn",
