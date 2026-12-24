@@ -2771,3 +2771,227 @@ button,
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Pro Auto-Optimize Card & Modal */
+.pro-opt-card {
+  margin: 10px 0 6px;
+  padding: 10px 11px;
+  border-radius: 9px;
+  border: 1px solid #bfdbfe;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.poc-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.poc-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.poc-title svg {
+  color: var(--blue);
+  flex-shrink: 0;
+}
+
+.poc-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-sub);
+}
+
+.btn-optimize-pro {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 7px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.btn-optimize-pro:hover:not(:disabled) {
+  background: var(--blue);
+}
+
+.btn-optimize-pro:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.opt-dialog {
+  width: min(760px, 95vw);
+  max-height: 88vh;
+}
+
+.opt-body {
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+}
+
+.opt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.opt-grid.single {
+  grid-template-columns: 1fr;
+}
+
+.opt-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 13px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.opt-card.recommended {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.14);
+}
+
+.oc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oc-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-ctrl);
+  color: var(--text-sub);
+  margin-bottom: 4px;
+}
+
+.oc-badge.rec {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.oc-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.oc-reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-sub);
+}
+
+.opt-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-light);
+}
+
+.opt-spec-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.osr-label {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.osr-val {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: right;
+}
+
+.btn-apply-opt {
+  margin-top: auto;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--heading);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-apply-opt:hover {
+  background: var(--hover-tint);
+  border-color: var(--blue);
+}
+
+.btn-apply-opt.primary {
+  background: var(--pass);
+  border-color: var(--pass);
+  color: #fff;
+}
+
+.btn-apply-opt.primary:hover {
+  filter: brightness(0.94);
+}
+
+html[data-theme="dark"] .pro-opt-card {
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.34) 0%, #111827 100%);
+  border-color: #2563eb;
+}
+
+html[data-theme="dark"] .btn-optimize-pro {
+  background: #2563eb;
+}
+
+html[data-theme="dark"] .btn-optimize-pro:hover:not(:disabled) {
+  background: #3b82f6;
+}
+
+html[data-theme="dark"] .opt-card,
+html[data-theme="dark"] .opt-specs {
+  background: var(--surface-alt);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .oc-badge.rec {
+  background: rgba(37, 99, 235, 0.25);
+  color: #93c5fd;
+}
+
+@media (max-width: 680px) {
+  .opt-grid {
+    grid-template-columns: 1fr;
+  }
+}

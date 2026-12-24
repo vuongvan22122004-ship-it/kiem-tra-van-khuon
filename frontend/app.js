@@ -35,8 +35,10 @@ const ICONS = {
   download: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   check: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
   alert: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  sparkles: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/></svg>`,
 };
 let CHECKS_FILTER_FAIL_ONLY = false;
+let LAST_OPTIMIZE_DATA = null;
 
 function renderAuthUi() {
   const area = document.getElementById("authArea");
@@ -96,6 +98,9 @@ function renderAuthUi() {
       wordBtn.title = `Đăng nhập để xuất Word (tặng ${BILLING_CONFIG.free_word_limit || 2} lượt miễn phí)`;
     }
   }
+  document.querySelectorAll(".pro-opt-card .pro-tag-mini").forEach((tag) => {
+    tag.classList.toggle("hidden", isPro);
+  });
 }
 
 async function refreshAuth() {
@@ -1067,6 +1072,138 @@ function closeJoistModal() {
   document.getElementById("joistModal").classList.add("hidden");
 }
 
+function renderOptimizeBannerHtml() {
+  const isPro = Boolean(AUTH_USER && AUTH_USER.is_pro);
+  const tag = `<span class="pro-tag-mini${isPro ? " hidden" : ""}">PRO</span>`;
+  return `
+    <div class="pro-opt-card">
+      <div class="poc-text">
+        <div class="poc-title">${ICONS.sparkles}<span>Không muốn chọn vật liệu thủ công?</span>${tag}</div>
+        <div class="poc-sub">Tự động tính &amp; đề xuất tổ hợp <strong>${ELEMENT_LABELS[CURRENT_ELEMENT]} (${SYS_LABELS[CURRENT_SYSTEM]})</strong> kinh tế nhất, đạt 100%.</div>
+      </div>
+      <button type="button" class="btn-optimize-pro" data-run-optimize="1">
+        ${ICONS.sparkles}<span>Đề xuất tối ưu</span>
+      </button>
+    </div>
+  `;
+}
+
+function closeOptimizeModal() {
+  document.getElementById("optimizeModal")?.classList.add("hidden");
+}
+
+function renderOptimizeModal(data) {
+  const sub = document.getElementById("optimizeModalSub");
+  const body = document.getElementById("optimizeModalBody");
+  if (!body) return;
+  if (sub) {
+    sub.textContent = `Đã phân tích ${data.evaluated_count} tổ hợp cho ${ELEMENT_LABELS[data.element] || data.element} (${SYS_LABELS[data.system] || data.system}) — chọn phương án phù hợp nhất.`;
+  }
+  const options = [data.best, ...(data.alternatives || [])].filter(Boolean);
+  body.innerHTML = `
+    <div class="opt-grid${options.length === 1 ? " single" : ""}">
+      ${options
+        .map((opt, idx) => {
+          const isRec = idx === 0;
+          const pctCls = opt.max_ratio_pct <= 75 ? "pass" : opt.max_ratio_pct <= 95 ? "warn" : "fail";
+          const specs = (opt.summary_lines || [])
+            .map(
+              (ln) => `
+              <div class="opt-spec-row">
+                <span class="osr-label">${fmtMathHtml(ln.label)}</span>
+                <strong class="osr-val">${fmtMathHtml(ln.value)}</strong>
+              </div>`
+            )
+            .join("");
+          return `
+            <div class="opt-card${isRec ? " recommended" : ""}">
+              <div class="oc-head">
+                <div>
+                  <div class="oc-badge${isRec ? " rec" : ""}">${esc(opt.badge || "")}</div>
+                  <div class="oc-title">${esc(opt.label)}</div>
+                </div>
+                <span class="status-kpi-chip ${pctCls}">Max: ${Number(opt.max_ratio_pct).toFixed(1)}%</span>
+              </div>
+              <p class="oc-reason">${fmtMathHtml(opt.reason || "")}</p>
+              <div class="opt-specs">${specs}</div>
+              <button type="button" class="btn-apply-opt${isRec ? " primary" : ""}" data-apply-opt="${idx}">
+                Áp dụng phương án này
+              </button>
+            </div>`;
+        })
+        .join("")}
+    </div>
+  `;
+  body.querySelectorAll("[data-apply-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const opt = options[Number(btn.dataset.applyOpt)];
+      if (!opt) return;
+      STATE_BY_SYS[CURRENT_SYSTEM][CURRENT_ELEMENT] = JSON.parse(JSON.stringify(opt.inputs));
+      closeOptimizeModal();
+      if (INPUT_MODE === "wizard") WIZARD_STEP = 4;
+      renderForm();
+      if (VIEWER_3D) {
+        VIEWER_3D.update(CURRENT_ELEMENT, PRESETS, getActiveState());
+        requestAnimationFrame(() => VIEWER_3D.resize());
+      }
+      if (opt.result) {
+        LAST_RESULT = opt.result;
+        renderResult(opt.result);
+      } else {
+        runCalculation();
+      }
+    });
+  });
+  document.getElementById("optimizeModal")?.classList.remove("hidden");
+}
+
+async function runAutoOptimize() {
+  if (!AUTH_USER) {
+    openAuthModal("login", "Đăng nhập để dùng tính năng Tự động đề xuất phương án tối ưu (Pro).", runAutoOptimize);
+    return;
+  }
+  if (!AUTH_USER.is_pro) {
+    openProModal("Tính năng Tự động đề xuất phương án tối ưu dành riêng cho gói Pro — nhập kích thước và chọn phương án chuẩn chỉ với 1 nhấn.");
+    return;
+  }
+  const btns = Array.from(document.querySelectorAll("[data-run-optimize]"));
+  const origHtmls = btns.map((b) => b.innerHTML);
+  btns.forEach((b) => {
+    b.disabled = true;
+    b.innerHTML = `${ICONS.sparkles}<span>Đang tối ưu...</span>`;
+  });
+  showError("");
+  try {
+    const payload = { ...getActiveState(), system: CURRENT_SYSTEM };
+    const res = await fetch(`/api/optimize/${CURRENT_ELEMENT}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (res.status === 401) {
+        openAuthModal("login", data.detail, runAutoOptimize);
+        return;
+      }
+      if (res.status === 402) {
+        openProModal(data.detail);
+        return;
+      }
+      throw new Error(data.detail || "Không thể tối ưu phương án.");
+    }
+    LAST_OPTIMIZE_DATA = data;
+    renderOptimizeModal(data);
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btns.forEach((b, i) => {
+      b.disabled = false;
+      b.innerHTML = origHtmls[i];
+    });
+  }
+}
+
 function renderWizardStep(sections) {
   if (WIZARD_STEP === 1) {
     const elemCards = ELEM_CARDS.map(
@@ -1093,7 +1230,7 @@ function renderWizardStep(sections) {
   }
   const ctxPill = `<div class="wiz-context-pill">Đang thiết kế: <strong>${ELEMENT_LABELS[CURRENT_ELEMENT]}</strong> &bull; <strong>${SYS_LABELS[CURRENT_SYSTEM]}</strong></div>`;
   if (WIZARD_STEP === 2) {
-    return `${ctxPill}${sections.noteHtml}${sections.dimsHtml}`;
+    return `${ctxPill}${sections.noteHtml}${sections.dimsHtml}${renderOptimizeBannerHtml()}`;
   }
   if (WIZARD_STEP === 3) {
     return `${ctxPill}${sections.matHtml}`;
@@ -1114,7 +1251,7 @@ function renderForm() {
     form.innerHTML = renderWizardStep(sections);
     if (WIZARD_STEP === 4) updateWizardFinalStatus(LAST_RESULT);
   } else {
-    form.innerHTML = `${sections.noteHtml}${sections.dimsHtml}${sections.matHtml}${sections.layoutHtml}`;
+    form.innerHTML = `${sections.noteHtml}${sections.dimsHtml}${renderOptimizeBannerHtml()}${sections.matHtml}${sections.layoutHtml}`;
   }
   form.scrollTop = 0;
 
@@ -1164,6 +1301,9 @@ function renderForm() {
   });
 
   form.querySelector("#wizOpenPdfBtn")?.addEventListener("click", tryOpenPdfModal);
+  form.querySelectorAll("[data-run-optimize]").forEach((btn) => {
+    btn.addEventListener("click", runAutoOptimize);
+  });
 }
 
 function scheduleCalc() {
@@ -1862,6 +2002,10 @@ async function init() {
     });
     document.getElementById("inputForm").addEventListener("submit", (e) => e.preventDefault());
     document.getElementById("demoConfirmPayBtn").addEventListener("click", demoConfirmOrder);
+    document.getElementById("optimizeModalClose")?.addEventListener("click", closeOptimizeModal);
+    document.getElementById("optimizeModal")?.addEventListener("click", (e) => {
+      if (e.target.id === "optimizeModal") closeOptimizeModal();
+    });
 
     await refreshAuth();
     renderForm();
