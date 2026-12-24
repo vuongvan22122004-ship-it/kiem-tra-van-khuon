@@ -26,13 +26,25 @@ function formatVnd(n) {
   return Number(n || 0).toLocaleString("vi-VN") + "đ";
 }
 
+// Crisp inline Lucide-style SVG icons (no emojis)
+const ICONS = {
+  star: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  user: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  pdf: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
+  cube: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
+  download: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  check: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+  alert: `<svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+};
+let CHECKS_FILTER_FAIL_ONLY = false;
+
 function renderAuthUi() {
   const area = document.getElementById("authArea");
   if (area) {
     if (!AUTH_USER) {
       area.innerHTML = `
-        <button type="button" id="openProBtn" class="btn-pro-cta" title="Xem các gói Pro">⭐ Pro</button>
-        <button type="button" id="openAuthBtn" class="btn-outline">👤 Đăng nhập</button>
+        <button type="button" id="openProBtn" class="btn-pro-cta" title="Xem các gói Pro">${ICONS.star}<span>Pro</span></button>
+        <button type="button" id="openAuthBtn" class="btn-outline">${ICONS.user}<span>Đăng nhập</span></button>
       `;
       area.querySelector("#openProBtn")?.addEventListener("click", () => openProModal(""));
       area.querySelector("#openAuthBtn")?.addEventListener("click", () => openAuthModal("login", "", null));
@@ -42,7 +54,7 @@ function renderAuthUi() {
         : `<span class="plan-badge free" title="Còn ${AUTH_USER.free_word_remaining}/${AUTH_USER.free_word_limit} lượt xuất Word miễn phí">FREE</span>`;
       const upgradeBtn = AUTH_USER.is_pro
         ? ""
-        : `<button type="button" id="openProBtn" class="btn-pro-cta" title="Nâng cấp gói Pro">⭐ Nâng cấp</button>`;
+        : `<button type="button" id="openProBtn" class="btn-pro-cta" title="Nâng cấp gói Pro">${ICONS.star}<span>Nâng cấp</span></button>`;
       area.innerHTML = `
         ${upgradeBtn}
         <button type="button" id="userPillBtn" class="user-pill" title="${esc(AUTH_USER.email)} — nhấn để xem gói tài khoản">
@@ -62,14 +74,14 @@ function renderAuthUi() {
   const isPro = Boolean(AUTH_USER && AUTH_USER.is_pro);
   if (pdfBtn) {
     pdfBtn.innerHTML = isPro
-      ? "📄 Nhập PDF"
-      : `📄 Nhập PDF <span class="pro-tag-mini">PRO</span>`;
+      ? `${ICONS.pdf}<span>Nhập PDF</span>`
+      : `${ICONS.pdf}<span>Nhập PDF</span><span class="pro-tag-mini">PRO</span>`;
   }
   const ifcBtn = document.getElementById("exportIfcBtn");
   if (ifcBtn) {
     ifcBtn.innerHTML = isPro
-      ? "Xuất Revit (.ifc)"
-      : `Xuất Revit (.ifc) <span class="pro-tag-mini">PRO</span>`;
+      ? `${ICONS.cube}<span>Xuất Revit (.ifc)</span>`
+      : `${ICONS.cube}<span>Xuất Revit (.ifc)</span><span class="pro-tag-mini">PRO</span>`;
     ifcBtn.title = isPro
       ? "Xuất file BIM IFC2X3 — mở trực tiếp trên mọi phiên bản Revit 2019 → mới nhất"
       : "Tính năng gói Pro — nhấn để nâng cấp & mở khóa";
@@ -215,7 +227,7 @@ function openProModal(reasonMsg = "") {
     if (AUTH_USER && AUTH_USER.is_pro) {
       const expStr = AUTH_USER.pro_expires_at ? new Date(AUTH_USER.pro_expires_at).toLocaleDateString("vi-VN") : "";
       statusEl.className = "pro-status-banner is-pro";
-      statusEl.innerHTML = `⭐ Tài khoản <strong>${esc(AUTH_USER.full_name)}</strong> đang dùng <strong>${esc(AUTH_USER.plan_name)}</strong> (còn <strong>${AUTH_USER.pro_days_left} ngày</strong>, hết hạn ${expStr}). Bạn có thể gia hạn thêm bên dưới.`;
+      statusEl.innerHTML = `${ICONS.star} Tài khoản <strong>${esc(AUTH_USER.full_name)}</strong> đang dùng <strong>${esc(AUTH_USER.plan_name)}</strong> (còn <strong>${AUTH_USER.pro_days_left} ngày</strong>, hết hạn ${expStr}). Bạn có thể gia hạn thêm bên dưới.`;
     } else if (AUTH_USER) {
       statusEl.className = "pro-status-banner";
       statusEl.innerHTML = `Tài khoản <strong>${esc(AUTH_USER.full_name)}</strong> (Miễn phí) — còn <strong>${AUTH_USER.free_word_remaining}/${AUTH_USER.free_word_limit}</strong> lượt xuất Word miễn phí.`;
@@ -402,7 +414,7 @@ function updateWizardFinalStatus(data) {
   if (data.overall_pass) {
     box.className = "wiz-final-status pass";
     box.innerHTML = `
-      <div class="wfs-title">✅ ĐẠT TẤT CẢ (${data.passed_count}/${data.total_checks})</div>
+      <div class="wfs-title">${ICONS.check} ĐẠT TẤT CẢ (${data.passed_count}/${data.total_checks})</div>
       <div class="wfs-sub">Sẵn sàng xuất thuyết minh Word (.docx) hoặc mô hình Revit (.ifc).</div>
       <div class="wfs-actions">
         <button type="button" class="btn-export-ifc" id="wizQuickIfcBtn">Xuất Revit (.ifc)</button>
@@ -415,14 +427,14 @@ function updateWizardFinalStatus(data) {
     const names = (data.failed_names || []).join("; ");
     box.className = "wiz-final-status fail";
     box.innerHTML = `
-      <div class="wfs-title">⚠ CHƯA ĐẠT (${nFail}/${data.total_checks} mục)</div>
+      <div class="wfs-title">${ICONS.alert} CHƯA ĐẠT (${nFail}/${data.total_checks} mục)</div>
       <div class="wfs-sub">${fmtMathHtml(names)}.<br/>Mẹo: giảm khoảng cách l<sub>1</sub>, l<sub>2</sub>, l<sub>3</sub> hoặc quay lại Bước 3 chọn tiết diện lớn hơn (2× gộp / tăng D ty).</div>`;
   }
 }
 
 // UI Theme / Appearance settings (persisted in localStorage)
 const SETTINGS_KEY = "vk_ui_settings";
-const DEFAULT_SETTINGS = { theme: "light", accent: "navy", font: "serif", size: "md" };
+const DEFAULT_SETTINGS = { theme: "light", accent: "navy", font: "sans", size: "md" };
 let UI_SETTINGS = { ...DEFAULT_SETTINGS };
 
 function loadSettings() {
@@ -1076,7 +1088,7 @@ function renderWizardStep(sections) {
       <div class="wiz-pick-grid cols-2">${elemCards}</div>
       <div class="form-section-title">B. Chọn hệ ván khuôn</div>
       <div class="wiz-pick-grid cols-1">${sysCards}</div>
-      <button type="button" id="wizOpenPdfBtn" class="wiz-pdf-btn">📄 Có sẵn bản vẽ PDF? Nhập để tự lấy kích thước</button>
+      <button type="button" id="wizOpenPdfBtn" class="wiz-pdf-btn">${ICONS.pdf}<span>Có sẵn bản vẽ PDF? Tự lấy kích thước</span></button>
     `;
   }
   const ctxPill = `<div class="wiz-context-pill">Đang thiết kế: <strong>${ELEMENT_LABELS[CURRENT_ELEMENT]}</strong> &bull; <strong>${SYS_LABELS[CURRENT_SYSTEM]}</strong></div>`;
@@ -1275,12 +1287,24 @@ function renderSvg(el, g) {
 function renderResult(data) {
   const banner = document.getElementById("statusBanner");
   const head = document.getElementById("statusHeadline");
+  const kpi = document.getElementById("statusKpi");
   const sub = document.getElementById("statusSub");
   const btn = document.getElementById("exportWordBtn");
   const ifcBtn = document.getElementById("exportIfcBtn");
 
+  // Compute max utilization ratio across all checks for scientific KPI strip
+  const allChecks = data.groups.flatMap((g) => g.checks);
+  const maxRatio = allChecks.length ? Math.max(...allChecks.map((c) => Number(c.ratio_pct) || 0)) : 0;
+  if (kpi) {
+    kpi.classList.remove("hidden", "pass", "warn", "fail");
+    kpi.classList.add(!data.overall_pass ? "fail" : maxRatio >= 80 ? "warn" : "pass");
+    kpi.textContent = `Max: ${maxRatio.toFixed(1)}%`;
+    kpi.title = "Hệ số sử dụng lớn nhất trong tất cả các mục kiểm tra";
+  }
+
   banner.classList.remove("loading", "pass", "fail");
   if (data.overall_pass) {
+    CHECKS_FILTER_FAIL_ONLY = false;
     banner.classList.add("pass");
     head.textContent = `ĐẠT TẤT CẢ (${data.passed_count}/${data.total_checks}) — ${data.system_label}`;
     sub.textContent = "Đủ điều kiện — sẵn sàng xuất Word (.docx) & Revit (.ifc).";
@@ -1299,18 +1323,28 @@ function renderResult(data) {
   if (VIEWER_3D) VIEWER_3D.update(data.element, PRESETS, getActiveState());
   if (INPUT_MODE === "wizard" && WIZARD_STEP === 4) updateWizardFinalStatus(data);
 
-  document.getElementById("checkGroups").innerHTML = data.groups
+  const nFail = data.total_checks - data.passed_count;
+  const filterBarHtml = !data.overall_pass
+    ? `<div class="checks-filter-bar">
+         <button type="button" class="cfilter-btn ${!CHECKS_FILTER_FAIL_ONLY ? "active" : ""}" data-cfilter="all">Tất cả (${data.total_checks})</button>
+         <button type="button" class="cfilter-btn ${CHECKS_FILTER_FAIL_ONLY ? "active" : ""}" data-cfilter="fail">Chỉ mục chưa đạt (${nFail})</button>
+       </div>`
+    : "";
+
+  const groupsHtml = data.groups
+    .filter((grp) => !CHECKS_FILTER_FAIL_ONLY || !grp.passed)
     .map((grp) => {
-      const itemsHtml = grp.checks
+      const checksToShow = CHECKS_FILTER_FAIL_ONLY ? grp.checks.filter((c) => !c.passed) : grp.checks;
+      const itemsHtml = checksToShow
         .map((c) => {
           const pct = Math.min(100, Math.max(0, c.ratio_pct));
           const barCls = !c.passed ? "fail" : c.ratio_pct >= 80 ? "warn" : "pass";
           return `
-            <div class="check-item">
+            <div class="check-item is-${barCls}">
               <div class="check-top">
                 <span class="check-name">${fmtMathHtml(c.name)}</span>
                 <span class="check-metrics">
-                  <strong>${c.value} / ${c.limit} ${fmtMathHtml(c.unit)}</strong> (${c.ratio_pct}%)
+                  <strong>${c.value} / ${c.limit} ${fmtMathHtml(c.unit)}</strong> <span class="pct-tag">(${c.ratio_pct}%)</span>
                   <span class="pill ${c.passed ? "pass" : "fail"}">${c.passed ? "ĐẠT" : "KHÔNG ĐẠT"}</span>
                 </span>
               </div>
@@ -1333,6 +1367,15 @@ function renderResult(data) {
         </div>`;
     })
     .join("");
+
+  const checkContainer = document.getElementById("checkGroups");
+  checkContainer.innerHTML = filterBarHtml + groupsHtml;
+  checkContainer.querySelectorAll("[data-cfilter]").forEach((fb) => {
+    fb.addEventListener("click", () => {
+      CHECKS_FILTER_FAIL_ONLY = fb.dataset.cfilter === "fail";
+      renderResult(data);
+    });
+  });
 
   const loadRows = data.loads
     .map(
@@ -1817,6 +1860,7 @@ async function init() {
         setTimeout(() => (cb.textContent = "Sao chép"), 1400);
       } catch (_) {}
     });
+    document.getElementById("inputForm").addEventListener("submit", (e) => e.preventDefault());
     document.getElementById("demoConfirmPayBtn").addEventListener("click", demoConfirmOrder);
 
     await refreshAuth();
