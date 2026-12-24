@@ -487,7 +487,26 @@ def process_payment_webhook(payload: Dict[str, Any], provided_secret: str = "") 
 
 # ===== Admin Auth, Analytics & Manual Pro Management =====
 
-ADMIN_SESSION_TTL = 7 * 24 * 3600  # 7 days
+ADMIN_SESSION_TTL = 365 * 24 * 3600  # 1 year (persistent admin Pro access)
+
+
+def get_virtual_admin_user() -> Dict[str, Any]:
+    return {
+        "id": 0,
+        "email": "admin@system",
+        "full_name": "Admin",
+        "role": "admin",
+        "plan": "admin",
+        "plan_name": "Admin Pro (Vĩnh viễn)",
+        "is_pro": True,
+        "is_admin": True,
+        "pro_expires_at": None,
+        "pro_days_left": 9999,
+        "free_word_used": 0,
+        "free_word_limit": FREE_WORD_LIMIT,
+        "free_word_remaining": FREE_WORD_LIMIT,
+        "created_at": "",
+    }
 
 
 def get_admin_password() -> str:

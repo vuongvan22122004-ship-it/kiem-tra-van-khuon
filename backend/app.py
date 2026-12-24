@@ -12,7 +12,7 @@ if str(BASE_DIR) not in sys.path:
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -30,6 +30,7 @@ from backend.auth import (
     get_billing_public_config,
     get_order_by_code,
     get_user_by_id,
+    get_virtual_admin_user,
     increment_free_word,
     init_db,
     list_user_orders,
@@ -65,12 +66,26 @@ def is_admin(request: Request) -> bool:
     return verify_admin_token(request.cookies.get(ADMIN_COOKIE))
 
 
+def _log_uid(user):
+    return user["id"] if (user and int(user.get("id", 0)) > 0) else None
+
+
 def get_current_user(request: Request):
+    adm = is_admin(request)
     token = request.cookies.get(SESSION_COOKIE)
     uid = verify_session_token(token)
-    if not uid:
-        return None
-    return get_user_by_id(uid)
+    if uid:
+        u = get_user_by_id(uid)
+        if u:
+            u["is_admin"] = adm
+            if adm:
+                u["is_pro"] = True
+                u["plan_name"] = "Admin Pro (Vĩnh viễn)"
+                u["pro_days_left"] = 9999
+            return u
+    if adm:
+        return get_virtual_admin_user()
+    return None
 
 
 def _set_session_cookie(response: JSONResponse, user_id: int) -> JSONResponse:
@@ -88,12 +103,29 @@ def _set_session_cookie(response: JSONResponse, user_id: int) -> JSONResponse:
 
 async def index(request: Request):
     u = get_current_user(request)
-    log_event("visit", user_id=u["id"] if u else None, client_ip=_client_ip(request))
+    log_event("visit", user_id=_log_uid(u), client_ip=_client_ip(request))
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
 async def admin_page(request: Request):
     return FileResponse(FRONTEND_DIR / "admin.html")
+
+
+async def api_admin_auto(request: Request):
+    """One-click bookmark login: sets 1-year stateless Admin Pro cookie and redirects to '/'."""
+    key = request.query_params.get("key", "").strip()
+    if not key or not hmac.compare_digest(key, get_admin_password()):
+        return JSONResponse({"detail": "Khóa quản trị không hợp lệ."}, status_code=401)
+    resp = RedirectResponse(url="/", status_code=302)
+    resp.set_cookie(
+        ADMIN_COOKIE,
+        create_admin_token(),
+        max_age=ADMIN_SESSION_TTL,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return resp
 
 
 async def api_admin_login(request: Request):
@@ -175,7 +207,7 @@ async def api_calculate(request: Request):
         payload = await request.json()
         result = calculate(element, payload)
         u = get_current_user(request)
-        log_event("calc", element=element, system=result.get("system", ""), user_id=u["id"] if u else None, client_ip=_client_ip(request))
+        log_event("calc", element=element, system=result.get("system", ""), user_id=_log_uid(u), client_ip=_client_ip(request))
         return JSONResponse(result)
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -206,7 +238,7 @@ async def api_optimize(request: Request):
     try:
         payload = await request.json()
         out = optimize_formwork(element, payload)
-        log_event("optimize", element=element, system=out.get("system", ""), user_id=user["id"], client_ip=_client_ip(request))
+        log_event("optimize", element=element, system=out.get("system", ""), user_id=_log_uid(user), client_ip=_client_ip(request))
         return JSONResponse(out)
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -253,6 +285,7 @@ async def api_auth_login(request: Request):
 async def api_auth_logout(request: Request):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(SESSION_COOKIE, path="/")
+    resp.delete_cookie(ADMIN_COOKIE, path="/")
     return resp
 
 
@@ -263,6 +296,8 @@ async def api_billing_create_order(request: Request):
             {"detail": "Vui lòng đăng nhập trước khi nâng cấp gói Pro.", "code": "AUTH_REQUIRED"},
             status_code=401,
         )
+    if int(user.get("id", 0)) == 0:
+        return JSONResponse({"detail": "Tài khoản Admin đã có toàn quyền Pro vĩnh viễn."}, status_code=400)
     try:
         body = await request.json()
         order = create_order(user["id"], body.get("plan_id", "pro_month"))
@@ -277,6 +312,8 @@ async def api_billing_orders(request: Request):
     user = get_current_user(request)
     if not user:
         return JSONResponse({"detail": "Chưa đăng nhập.", "code": "AUTH_REQUIRED"}, status_code=401)
+    if int(user.get("id", 0)) == 0:
+        return JSONResponse({"orders": []})
     return JSONResponse({"orders": list_user_orders(user["id"])})
 
 
@@ -286,6 +323,8 @@ async def api_billing_demo_confirm(request: Request):
     user = get_current_user(request)
     if not user:
         return JSONResponse({"detail": "Chưa đăng nhập.", "code": "AUTH_REQUIRED"}, status_code=401)
+    if int(user.get("id", 0)) == 0:
+        return JSONResponse({"detail": "Tài khoản Admin đã có toàn quyền Pro vĩnh viễn."}, status_code=400)
     try:
         body = await request.json()
         order_code = str(body.get("order_code", "")).strip().upper()
@@ -361,7 +400,7 @@ async def api_export_word(request: Request):
         docx_buf = build_word_report(result, project_info)
         if not user["is_pro"]:
             increment_free_word(user["id"])
-        log_event("export_word", element=element, system=result.get("system", ""), user_id=user["id"], client_ip=_client_ip(request))
+        log_event("export_word", element=element, system=result.get("system", ""), user_id=_log_uid(user), client_ip=_client_ip(request))
 
         filename = f"Thuyet_minh_van_khuon_{element}.docx"
         headers = {
@@ -422,7 +461,7 @@ async def api_export_ifc(request: Request):
             )
 
         ifc_buf = build_ifc_model(result, calc_inputs, project_info)
-        log_event("export_ifc", element=element, system=result.get("system", ""), user_id=user["id"], client_ip=_client_ip(request))
+        log_event("export_ifc", element=element, system=result.get("system", ""), user_id=_log_uid(user), client_ip=_client_ip(request))
         sys_slug = result.get("system", "plywood")
         filename = f"Van_khuon_{sys_slug}_{element}_IFC2X3.ifc"
         return StreamingResponse(
@@ -471,7 +510,7 @@ async def api_parse_pdf(request: Request):
             return JSONResponse({"detail": "File PDF rỗng hoặc không hợp lệ."}, status_code=400)
 
         parsed = parse_structural_pdf(pdf_bytes, filename)
-        log_event("parse_pdf", user_id=user["id"], client_ip=_client_ip(request))
+        log_event("parse_pdf", user_id=_log_uid(user), client_ip=_client_ip(request))
         return JSONResponse(parsed)
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -482,6 +521,7 @@ async def api_parse_pdf(request: Request):
 routes = [
     Route("/", index),
     Route("/admin", admin_page),
+    Route("/admin/auto", api_admin_auto, methods=["GET"]),
     Route("/health", api_health, methods=["GET"]),
     Route("/api/admin/login", api_admin_login, methods=["POST"]),
     Route("/api/admin/logout", api_admin_logout, methods=["POST"]),
