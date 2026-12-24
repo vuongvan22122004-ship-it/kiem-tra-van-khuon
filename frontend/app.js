@@ -51,13 +51,20 @@ function renderAuthUi() {
       area.querySelector("#openProBtn")?.addEventListener("click", () => openProModal(""));
       area.querySelector("#openAuthBtn")?.addEventListener("click", () => openAuthModal("login", "", null));
     } else {
-      const badge = AUTH_USER.is_pro
-        ? `<span class="plan-badge pro" title="Còn ${AUTH_USER.pro_days_left} ngày sử dụng Pro">PRO • ${AUTH_USER.pro_days_left}n</span>`
-        : `<span class="plan-badge free" title="Còn ${AUTH_USER.free_word_remaining}/${AUTH_USER.free_word_limit} lượt xuất Word miễn phí">FREE</span>`;
+      const isAdm = Boolean(AUTH_USER.is_admin);
+      const badge = isAdm
+        ? `<span class="plan-badge pro" title="Toàn quyền Admin Pro vĩnh viễn">ADMIN • PRO</span>`
+        : AUTH_USER.is_pro
+          ? `<span class="plan-badge pro" title="Còn ${AUTH_USER.pro_days_left} ngày sử dụng Pro">PRO • ${AUTH_USER.pro_days_left}n</span>`
+          : `<span class="plan-badge free" title="Còn ${AUTH_USER.free_word_remaining}/${AUTH_USER.free_word_limit} lượt xuất Word miễn phí">FREE</span>`;
+      const adminLink = isAdm
+        ? `<a href="/admin" class="btn-outline" style="text-decoration:none;" title="Mở trang quản trị">Admin</a>`
+        : "";
       const upgradeBtn = AUTH_USER.is_pro
         ? ""
         : `<button type="button" id="openProBtn" class="btn-pro-cta" title="Nâng cấp gói Pro">${ICONS.star}<span>Nâng cấp</span></button>`;
       area.innerHTML = `
+        ${adminLink}
         ${upgradeBtn}
         <button type="button" id="userPillBtn" class="user-pill" title="${esc(AUTH_USER.email)} — nhấn để xem gói tài khoản">
           <span class="up-name">${esc(AUTH_USER.full_name)}</span>
@@ -229,7 +236,10 @@ function renderProPlans() {
 function openProModal(reasonMsg = "") {
   const statusEl = document.getElementById("proStatusBanner");
   if (statusEl) {
-    if (AUTH_USER && AUTH_USER.is_pro) {
+    if (AUTH_USER && AUTH_USER.is_admin) {
+      statusEl.className = "pro-status-banner is-pro";
+      statusEl.innerHTML = `${ICONS.star} <strong>Tài khoản Admin (Chủ web)</strong> — toàn bộ tính năng Pro đã được mở khóa vĩnh viễn!`;
+    } else if (AUTH_USER && AUTH_USER.is_pro) {
       const expStr = AUTH_USER.pro_expires_at ? new Date(AUTH_USER.pro_expires_at).toLocaleDateString("vi-VN") : "";
       statusEl.className = "pro-status-banner is-pro";
       statusEl.innerHTML = `${ICONS.star} Tài khoản <strong>${esc(AUTH_USER.full_name)}</strong> đang dùng <strong>${esc(AUTH_USER.plan_name)}</strong> (còn <strong>${AUTH_USER.pro_days_left} ngày</strong>, hết hạn ${expStr}). Bạn có thể gia hạn thêm bên dưới.`;
