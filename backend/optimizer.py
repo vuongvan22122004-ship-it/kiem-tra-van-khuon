@@ -111,7 +111,7 @@ TIE_SECTIONS = ["ty_d12", "ty_d14", "ty_d16", "ty_d17", "ty_d20"]
 FLAT_TIE_SECTIONS = ["la_18x2.5", "la_20x3.0", "la_25x3.0"]
 
 PRESERVE_KEYS: Dict[str, List[str]] = {
-    "slab": ["h_s", "span_b", "span_l", "H_tang", "g_vk", "scheme", "deflection_ratio", "def_limit_mm"],
+    "slab": ["h_s", "span_b", "span_l", "H_tang", "panel_w", "panel_l", "g_vk", "scheme", "deflection_ratio", "def_limit_mm"],
     "beam": ["b_d", "h_d", "h_s", "length_d", "H_tang", "g_vk", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
     "column": ["b_c", "h_c", "H_c", "panel_h", "pour_speed", "k1", "k2", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
     "wall": ["t_w", "H_w", "L_w", "panel_h", "pour_speed", "k1", "k2", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
