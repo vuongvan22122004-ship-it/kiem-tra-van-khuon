@@ -113,9 +113,26 @@ FLAT_TIE_SECTIONS = ["la_18x2.5", "la_20x3.0", "la_25x3.0"]
 PRESERVE_KEYS: Dict[str, List[str]] = {
     "slab": ["h_s", "span_b", "span_l", "H_tang", "g_vk", "scheme", "deflection_ratio", "def_limit_mm"],
     "beam": ["b_d", "h_d", "h_s", "length_d", "H_tang", "g_vk", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
-    "column": ["b_c", "h_c", "H_c", "pour_speed", "k1", "k2", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
-    "wall": ["t_w", "H_w", "L_w", "pour_speed", "k1", "k2", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
+    "column": ["b_c", "h_c", "H_c", "panel_h", "pour_speed", "k1", "k2", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
+    "wall": ["t_w", "H_w", "L_w", "panel_h", "pour_speed", "k1", "k2", "scheme", "deflection_ratio", "def_limit_mm", "tie_type"],
 }
+
+
+def _aluminum_clamp_spacings(panel_h: Any) -> List[float]:
+    """Return descending exact divisors of 1 aluminum panel height in [240, 900] mm
+    so both ends (joints) of the representative panel always sit on clamps/walers."""
+    try:
+        ph = float(panel_h)
+    except (TypeError, ValueError):
+        ph = 2400.0
+    if ph <= 0:
+        ph = 2400.0
+    ph_int = int(round(ph))
+    divs = [float(ph_int // k) for k in range(2, 20) if ph_int % k == 0 and 240 <= (ph_int // k) <= 900]
+    divs = sorted(set(divs), reverse=True)
+    if not divs:
+        divs = sorted({round(ph / k, 1) for k in range(2, 16) if 240 <= (ph / k) <= 900}, reverse=True)
+    return divs or [600.0, 400.0, 300.0]
 
 
 def _normalize_system(raw: Any) -> str:
@@ -353,15 +370,25 @@ def _summary_lines(cand: Dict[str, Any], element: str, system: str, max_ratio: f
                     {"label": "Liên kết thành dầm", "value": tie_lbl},
                 ])
             elif element == "column":
+                ph_val = float(cand.get("panel_h", 2400))
+                lc_val = float(cand["l_clamp"])
+                n_sp = max(1, int(round(ph_val / lc_val))) if lc_val > 0 else 1
+                is_div = abs(ph_val - n_sp * lc_val) < 1e-3
+                sp_note = f" (chia đều {_fmt_int(ph_val)}/{_fmt_int(lc_val)} = {n_sp} nhịp, 2 đầu tấm có gông)" if is_div else ""
                 lines.extend([
-                    {"label": "Tấm nhôm 6061-T6", "value": f"bước sườn l_s = {_fmt_int(cand['l_rib'])} mm"},
-                    {"label": "Gông thép ngoài", "value": f"{_joist_label(cand['clamp_id'], 1)} @ {_fmt_int(cand['l_clamp'])} mm"},
+                    {"label": "Tấm nhôm 6061-T6", "value": f"H_tấm = {_fmt_int(ph_val)} mm — bước sườn l_s = {_fmt_int(cand['l_rib'])} mm"},
+                    {"label": "Gông thép ngoài", "value": f"{_joist_label(cand['clamp_id'], 1)} @ {_fmt_int(lc_val)} mm{sp_note}"},
                     {"label": "Liên kết chịu kéo", "value": f"{tie_lbl} (bước {_fmt_int(cand['l_tie'])} mm)"},
                 ])
             else:
+                ph_val = float(cand.get("panel_h", 2400))
+                lc_val = float(cand["l_clamp"])
+                n_sp = max(1, int(round(ph_val / lc_val))) if lc_val > 0 else 1
+                is_div = abs(ph_val - n_sp * lc_val) < 1e-3
+                sp_note = f" (chia đều {_fmt_int(ph_val)}/{_fmt_int(lc_val)} = {n_sp} nhịp, 2 đầu tấm có gông)" if is_div else ""
                 lines.extend([
-                    {"label": "Tấm nhôm 6061-T6", "value": f"bước sườn l_s = {_fmt_int(cand['l_rib'])} mm"},
-                    {"label": "Gông thép ngang", "value": f"{_joist_label(cand['clamp_id'], 1)} @ {_fmt_int(cand['l_clamp'])} mm"},
+                    {"label": "Tấm nhôm 6061-T6", "value": f"H_tấm = {_fmt_int(ph_val)} mm — bước sườn l_s = {_fmt_int(cand['l_rib'])} mm"},
+                    {"label": "Gông thép ngang", "value": f"{_joist_label(cand['clamp_id'], 1)} @ {_fmt_int(lc_val)} mm{sp_note}"},
                     {"label": "Liên kết chịu kéo", "value": f"{tie_lbl} (bước {_fmt_int(cand['l_tie'])} mm)"},
                 ])
 
@@ -654,15 +681,17 @@ def _search_aluminum(element: str, base: Dict[str, Any], eval_fn: Callable[[Dict
     tie_type = base.get("tie_type", "ty_xuyen")
 
     if element == "column":
+        clamp_spacings = _aluminum_clamp_spacings(base.get("panel_h", 2400))
+        probe_lc = min(clamp_spacings)
         l_rib_best = None
         for lr in (250, 230, 210, 200, 180, 160, 140, 120):
-            c_p = dict(base, l_rib=lr, l_clamp=300, l_tie=250, clamp_id="box2_50x100x2.5", n_clamp_bars=1, tie_id="ty_d20", flat_tie_id="la_25x3.0")
+            c_p = dict(base, l_rib=lr, l_clamp=probe_lc, l_tie=250, clamp_id="box2_50x100x2.5", n_clamp_bars=1, tie_id="ty_d20", flat_tie_id="la_25x3.0")
             r_p = eval_fn(c_p)
             if _group_pass(r_p, 0) and _group_pass(r_p, 1):
                 l_rib_best = lr
                 break
         if l_rib_best is not None:
-            for lc in (900, 800, 700, 600, 500, 450, 400, 350, 300):
+            for lc in clamp_spacings:
                 c_p = dict(base, l_rib=l_rib_best, l_clamp=lc, l_tie=250, clamp_id="box2_50x100x2.5", n_clamp_bars=1, tie_id="ty_d20", flat_tie_id="la_25x3.0")
                 r_p = eval_fn(c_p)
                 if not (_group_pass(r_p, 0) and _group_pass(r_p, 1)):
@@ -691,15 +720,17 @@ def _search_aluminum(element: str, base: Dict[str, Any], eval_fn: Callable[[Dict
                     break
 
     elif element == "wall":
+        clamp_spacings = _aluminum_clamp_spacings(base.get("panel_h", 2400))
+        probe_lc = min(clamp_spacings)
         l_rib_best = None
         for lr in (250, 230, 210, 200, 180, 160, 140, 120):
-            c_p = dict(base, l_rib=lr, l_clamp=300, l_tie=250, clamp_id="box2_50x100x2.5", n_clamp_bars=1, tie_id="ty_d20", flat_tie_id="la_25x3.0")
+            c_p = dict(base, l_rib=lr, l_clamp=probe_lc, l_tie=250, clamp_id="box2_50x100x2.5", n_clamp_bars=1, tie_id="ty_d20", flat_tie_id="la_25x3.0")
             r_p = eval_fn(c_p)
             if _group_pass(r_p, 0) and _group_pass(r_p, 1):
                 l_rib_best = lr
                 break
         if l_rib_best is not None:
-            for lc in (900, 800, 700, 600, 500, 450, 400, 350, 300):
+            for lc in clamp_spacings:
                 c_p = dict(base, l_rib=l_rib_best, l_clamp=lc, l_tie=250, clamp_id="box2_50x100x2.5", n_clamp_bars=1, tie_id="ty_d20", flat_tie_id="la_25x3.0")
                 r_p = eval_fn(c_p)
                 if not (_group_pass(r_p, 0) and _group_pass(r_p, 1)):

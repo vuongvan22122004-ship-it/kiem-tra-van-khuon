@@ -915,6 +915,18 @@ def calculate_aluminum_beam(req: Dict[str, Any]) -> Dict[str, Any]:
     return _finalize_result("beam", "VÁN KHUÔN DẦM NHÔM", "aluminum", "Ván khuôn nhôm GETO (6061-T6)", summary_inputs, _alu_section_table(), loads, groups, boq, geometry, "Liên tục 1/9 (mặt đáy) & Đơn giản 1/8", f"[f] = {def_lim:.1f} mm")
 
 
+def _alu_panel_clamp_info(panel_h: float, l_clamp: float) -> Tuple[bool, int, List[int]]:
+    """Check whether clamp spacing evenly divides 1 representative aluminum panel height."""
+    ph_int = max(1, int(round(panel_h)))
+    n_spans = max(1, int(round(panel_h / l_clamp))) if l_clamp > 0 else 1
+    is_even = bool(l_clamp > 0 and panel_h >= l_clamp - 1e-3 and abs(panel_h - n_spans * l_clamp) < 1e-3)
+    divisors = [ph_int // k for k in range(2, 20) if ph_int % k == 0 and 240 <= (ph_int // k) <= 900]
+    divisors = sorted(set(divisors), reverse=True)
+    if not divisors:
+        divisors = sorted({int(round(panel_h / k)) for k in (3, 4, 5, 6) if 240 <= (panel_h / k) <= 900}, reverse=True)
+    return is_even, n_spans, divisors
+
+
 def calculate_aluminum_column(req: Dict[str, Any]) -> Dict[str, Any]:
     sp = ALUMINUM_SPEC
     b_c = _positive(req.get("b_c", 300), "b_c")
@@ -923,11 +935,13 @@ def calculate_aluminum_column(req: Dict[str, Any]) -> Dict[str, Any]:
     V = _positive(req.get("pour_speed", 1.5), "pour_speed")
     k1 = _positive(req.get("k1", 1.2), "k1")
     k2 = _positive(req.get("k2", 0.95), "k2")
+    panel_h = _positive(req.get("panel_h", 2400), "panel_h")
     l_rib = _positive(req.get("l_rib", 230), "l_rib")
     l_clamp = _positive(req.get("l_clamp", 800), "l_clamp")
     l_tie = _positive(req.get("l_tie", 450), "l_tie")
     n_clamp_bars = int(_positive(req.get("n_clamp_bars", 2), "n_clamp_bars"))
     def_lim = _positive(req.get("def_limit_mm", sp["def_limit_mm"]), "def_limit_mm")
+    is_even, n_panel_spans, sug_divs = _alu_panel_clamp_info(panel_h, l_clamp)
 
     clamp = _require_key(JOIST_MAP, req.get("clamp_id", "box_50x50x2.0"), "gông cột")
     tie_type_req = str(req.get("tie_type", "ty_xuyen"))
@@ -963,10 +977,15 @@ def calculate_aluminum_column(req: Dict[str, Any]) -> Dict[str, Any]:
         tie_type_req, s_ty_kn, "S = q_tt·(l_ty / 2)", f"S = {q_tt_cl:.2f}×{l_tie/2:.0f}/10^3", req, " gông cột"
     )
 
+    frame_meta_note = (
+        f" — tấm H_tấm = {panel_h:.0f} mm chia đều {n_panel_spans} nhịp (2 đầu tấm có gông khóa chuyển vị)"
+        if is_even
+        else f" — khuyến nghị chọn l_g là ước của H_tấm = {panel_h:.0f} mm ({', '.join(str(x) for x in sug_divs[:4])} mm) để 2 đầu tấm đều có gông"
+    )
     groups = [
         {"title": f"Kiểm tra tấm mặt nhôm cột (t = 4 mm, l_s = {l_rib:.0f} mm)", "meta": "Sơ đồ dầm liên tục (M = q_tt·l^2/9)", "checks": face_checks},
         {"title": f"Kiểm tra sườn đứng ({sp['rib']['name']})", "meta": f"Dầm đơn giản nhịp {rib_span:.0f} mm", "checks": rib_checks},
-        {"title": f"Kiểm tra sườn khung ({sp['frame']['name']})", "meta": f"Dầm liên tục nhịp l_g = {l_clamp:.0f} mm, bề rộng 150 mm", "checks": frame_checks},
+        {"title": f"Kiểm tra sườn khung ({sp['frame']['name']})", "meta": f"Dầm liên tục nhịp l_g = {l_clamp:.0f} mm, bề rộng 150 mm{frame_meta_note}", "checks": frame_checks},
         {"title": f"Kiểm tra gông cột ({clamp_disp}) & {tie_disp}", "meta": f"Nhịp liên kết l_ty = {l_tie:.0f} mm, W = {W_clamp:,.0f} mm^3", "checks": clamp_checks + [ty_check]},
     ]
 
@@ -982,16 +1001,22 @@ def calculate_aluminum_column(req: Dict[str, Any]) -> Dict[str, Any]:
         {"item": tie_boq_label, "unit": "bộ", "qty": int(n_levels * 2), "note": f"{n_levels} tầng × 2 liên kết"},
     ]
 
+    panel_check_val = (
+        f"H_tấm = {panel_h:.0f} mm ({n_panel_spans} × {l_clamp:.0f} mm — 2 đầu tấm có gông)"
+        if is_even
+        else f"H_tấm = {panel_h:.0f} mm (gợi ý l_g: {', '.join(str(x) for x in sug_divs[:4])} mm)"
+    )
     summary_inputs = [
         {"label": "Hệ ván khuôn", "value": sp["system_name"]},
         {"label": "Tiết diện cột (b_c × h_c) / H_c", "value": f"{b_c:.0f} × {h_c:.0f} mm / H_c = {H_c:.0f} mm"},
+        {"label": "Tấm nhôm kiểm tra (H_tấm)", "value": panel_check_val},
         {"label": "Tốc độ đổ V / k_1 / k_2", "value": f"V = {V:.2f} m/h, k_1 = {k1:.2f}, k_2 = {k2:.2f}"},
         {"label": "Bước sườn / gông / liên kết", "value": f"{l_rib:.0f} / {l_clamp:.0f} / {l_tie:.0f} mm"},
         {"label": "Gông cột & hệ liên kết", "value": f"{clamp_disp} & {tie_disp}"},
         {"label": "Giới hạn độ võng", "value": f"[f] = {def_lim:.1f} mm (tấm nhôm) / l/400 (gông thép)"},
     ]
 
-    geometry = {"system": "aluminum", "tie_type": tie_type_norm, "b_c": b_c, "h_c": h_c, "H_c": H_c, "l_s": l_rib, "l_g": l_clamp, "t_panel": 4.0, "h_rib": 63.5, "h_clamp": clamp["h"], "n_clamp_bars": eff_clamp_bars, "panel_name": "Nhôm GETO 6061-T6 (4mm)", "rib_name": "Sườn đứng 63.5×6", "clamp_name": clamp_disp, "tie_name": tie_disp}
+    geometry = {"system": "aluminum", "tie_type": tie_type_norm, "b_c": b_c, "h_c": h_c, "H_c": H_c, "panel_h": panel_h, "l_s": l_rib, "l_g": l_clamp, "t_panel": 4.0, "h_rib": 63.5, "h_clamp": clamp["h"], "n_clamp_bars": eff_clamp_bars, "panel_name": "Nhôm GETO 6061-T6 (4mm)", "rib_name": "Sườn đứng 63.5×6", "clamp_name": clamp_disp, "tie_name": tie_disp}
     return _finalize_result("column", "VÁN KHUÔN CỘT NHÔM", "aluminum", "Ván khuôn nhôm GETO (6061-T6)", summary_inputs, sec_tbl, loads, groups, boq, geometry, "Liên tục 1/9 (mặt/khung) & Đơn giản 1/8", f"[f] = {def_lim:.1f} mm")
 
 
@@ -1004,11 +1029,13 @@ def calculate_aluminum_wall(req: Dict[str, Any]) -> Dict[str, Any]:
     k1 = _positive(req.get("k1", 1.2), "k1")
     k2 = _positive(req.get("k2", 0.95), "k2")
     panel_w = _positive(req.get("panel_w", 600), "panel_w")
+    panel_h = _positive(req.get("panel_h", 2400), "panel_h")
     l_rib = _positive(req.get("l_rib", 230), "l_rib")
     l_clamp = _positive(req.get("l_clamp", 600), "l_clamp")
     l_tie = _positive(req.get("l_tie", 600), "l_tie")
     n_clamp_bars = int(_positive(req.get("n_clamp_bars", 2), "n_clamp_bars"))
     def_lim = _positive(req.get("def_limit_mm", sp["def_limit_mm"]), "def_limit_mm")
+    is_even, n_panel_spans, sug_divs = _alu_panel_clamp_info(panel_h, l_clamp)
 
     clamp = _require_key(JOIST_MAP, req.get("clamp_id", "box_50x50x2.0"), "gông vách")
     tie_type_req = str(req.get("tie_type", "ty_xuyen"))
@@ -1044,10 +1071,15 @@ def calculate_aluminum_wall(req: Dict[str, Any]) -> Dict[str, Any]:
         tie_type_req, s_ty_kn, "S = P_tt·(l_g × l_ty)", f"S = {P_tt:.2f}×({l_clamp/1000:.2f}×{l_tie/1000:.2f})", req, " vách"
     )
 
+    frame_meta_note = (
+        f" — tấm H_tấm = {panel_h:.0f} mm chia đều {n_panel_spans} nhịp (2 đầu tấm có gông khóa chuyển vị)"
+        if is_even
+        else f" — khuyến nghị chọn l_g là ước của H_tấm = {panel_h:.0f} mm ({', '.join(str(x) for x in sug_divs[:4])} mm) để 2 đầu tấm đều có gông"
+    )
     groups = [
         {"title": f"Kiểm tra tấm mặt nhôm vách ({panel_w:.0f} mm, l_s = {l_rib:.0f} mm)", "meta": "Sơ đồ dầm liên tục (M = q_tt·l^2/9)", "checks": face_checks},
         {"title": f"Kiểm tra sườn đứng ({sp['rib']['name']})", "meta": f"Dầm đơn giản nhịp {rib_span:.0f} mm", "checks": rib_checks},
-        {"title": f"Kiểm tra sườn khung ({sp['frame']['name']})", "meta": f"Dầm liên tục nhịp l_g = {l_clamp:.0f} mm, bề rộng {frame_w:.0f} mm", "checks": frame_checks},
+        {"title": f"Kiểm tra sườn khung ({sp['frame']['name']})", "meta": f"Dầm liên tục nhịp l_g = {l_clamp:.0f} mm, bề rộng {frame_w:.0f} mm{frame_meta_note}", "checks": frame_checks},
         {"title": f"Kiểm tra gông ngang ({clamp_disp}) & {tie_disp}", "meta": f"Nhịp liên kết l_ty = {l_tie:.0f} mm, W = {W_clamp:,.0f} mm^3", "checks": clamp_checks + [ty_check]},
     ]
 
@@ -1063,16 +1095,22 @@ def calculate_aluminum_wall(req: Dict[str, Any]) -> Dict[str, Any]:
         {"item": tie_boq_label, "unit": "bộ", "qty": int(n_ties), "note": f"Lưới {l_clamp/1000:.2f} × {l_tie/1000:.2f} m"},
     ]
 
+    panel_check_val = (
+        f"H_tấm = {panel_h:.0f} mm ({n_panel_spans} × {l_clamp:.0f} mm — 2 đầu tấm có gông)"
+        if is_even
+        else f"H_tấm = {panel_h:.0f} mm (gợi ý l_g: {', '.join(str(x) for x in sug_divs[:4])} mm)"
+    )
     summary_inputs = [
         {"label": "Hệ ván khuôn", "value": sp["system_name"]},
         {"label": "Kích thước vách (t_w × H_w × L_w)", "value": f"{t_w:.0f} × {H_w:.0f} × {L_w:.0f} mm"},
+        {"label": "Tấm nhôm kiểm tra (H_tấm)", "value": panel_check_val},
         {"label": "Tốc độ đổ V / k_1 / k_2", "value": f"V = {V:.2f} m/h, k_1 = {k1:.2f}, k_2 = {k2:.2f}"},
         {"label": "Bề rộng tấm / bước sườn / gông / liên kết", "value": f"{panel_w:.0f} / {l_rib:.0f} / {l_clamp:.0f} / {l_tie:.0f} mm"},
         {"label": "Gông ngang & hệ liên kết", "value": f"{clamp_disp} & {tie_disp}"},
         {"label": "Giới hạn độ võng", "value": f"[f] = {def_lim:.1f} mm (tấm nhôm) / l/400 (gông thép)"},
     ]
 
-    geometry = {"system": "aluminum", "tie_type": tie_type_norm, "t_w": t_w, "H_w": H_w, "L_w": L_w, "l1": l_rib, "l2": l_clamp, "l3": l_tie, "t_panel": 4.0, "h_rib": 63.5, "h_waler": clamp["h"], "n_waler_bars": eff_clamp_bars, "panel_name": "Nhôm GETO 6061-T6 (4mm)", "rib_name": "Sườn đứng 63.5×6", "waler_name": clamp_disp, "tie_name": tie_disp}
+    geometry = {"system": "aluminum", "tie_type": tie_type_norm, "t_w": t_w, "H_w": H_w, "L_w": L_w, "panel_h": panel_h, "l1": l_rib, "l2": l_clamp, "l3": l_tie, "t_panel": 4.0, "h_rib": 63.5, "h_waler": clamp["h"], "n_waler_bars": eff_clamp_bars, "panel_name": "Nhôm GETO 6061-T6 (4mm)", "rib_name": "Sườn đứng 63.5×6", "waler_name": clamp_disp, "tie_name": tie_disp}
     return _finalize_result("wall", "VÁN KHUÔN VÁCH NHÔM", "aluminum", "Ván khuôn nhôm GETO (6061-T6)", summary_inputs, sec_tbl, loads, groups, boq, geometry, "Liên tục 1/9 (mặt/khung) & Liên tục 1/10 (gông)", f"[f] = {def_lim:.1f} mm")
 
 

@@ -274,12 +274,12 @@ DEFAULT_INPUTS_ALUMINUM: Dict[str, Dict[str, Any]] = {
     },
     "column": {
         "system": "aluminum", "b_c": 300, "h_c": 300, "H_c": 6200, "pour_speed": 1.5,
-        "k1": 1.2, "k2": 0.95, "l_rib": 230, "l_clamp": 800, "l_tie": 450,
+        "k1": 1.2, "k2": 0.95, "panel_h": 2400, "l_rib": 230, "l_clamp": 800, "l_tie": 450,
         "clamp_id": "box2_50x50x2.0", "n_clamp_bars": 1, "tie_type": "ty_xuyen", "tie_id": "ty_d12", "flat_tie_id": "la_18x2.5", "def_limit_mm": 3.0,
     },
     "wall": {
         "system": "aluminum", "t_w": 400, "H_w": 3300, "L_w": 3000, "pour_speed": 1.5,
-        "k1": 1.2, "k2": 0.95, "panel_w": 600, "l_rib": 230, "l_clamp": 600, "l_tie": 600,
+        "k1": 1.2, "k2": 0.95, "panel_w": 600, "panel_h": 2400, "l_rib": 230, "l_clamp": 600, "l_tie": 600,
         "clamp_id": "box2_50x50x2.0", "n_clamp_bars": 1, "tie_type": "ty_xuyen", "tie_id": "ty_d12", "flat_tie_id": "la_18x2.5", "def_limit_mm": 3.0,
     },
 }
