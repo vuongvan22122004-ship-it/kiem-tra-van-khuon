@@ -35,6 +35,29 @@ function evenRange(start, end, stepM, maxCount = 30) {
   return out;
 }
 
+/** Vertical clamp elevations for aluminum panels so bottom, seam (y = panelH), and top always have clamps. */
+function aluPanelClampYs(totalH, panelH, step, maxCount = 14) {
+  const ys = [];
+  const yBot = 0.06;
+  const yTop = totalH - 0.06;
+  const stepSafe = Math.max(step, 0.2);
+  let yStart = 0;
+  while (yStart < totalH - 0.08) {
+    const yEnd = Math.min(yStart + panelH, totalH);
+    const segLen = yEnd - yStart;
+    const nSeg = Math.max(1, Math.round(segLen / stepSafe));
+    for (let i = 0; i <= nSeg; i++) {
+      let y = yStart + (segLen * i) / nSeg;
+      if (y < yBot) y = yBot;
+      if (y > yTop) y = yTop;
+      if (!ys.length || Math.abs(y - ys[ys.length - 1]) > 0.08) ys.push(y);
+    }
+    yStart += panelH;
+    if (ys.length >= maxCount) break;
+  }
+  return ys.slice(0, maxCount);
+}
+
 export class FormworkViewer3D {
   constructor(container) {
     this.container = container;
@@ -654,8 +677,15 @@ export class FormworkViewer3D {
       }
     }
 
-    // EVEN symmetric vertical clamp spacing — tight-paired orthogonal clamps stacked cleanly (X-pair above Z-pair)
-    const clampYs = evenRange(0.28, Hc - 0.28, lg, 12);
+    // EVEN symmetric vertical clamp spacing — for aluminum, lock clamps at bottom, panelH seam & top joints
+    const panelH = clamp((Number(state.panel_h) || 2400) / 1000, 1.2, 3.6);
+    const clampYs = isAlu ? aluPanelClampYs(Hc, panelH, lg, 14) : evenRange(0.28, Hc - 0.28, lg, 12);
+    if (isAlu && Hc > panelH + 0.05) {
+      this._addBox(this.modelGroup, hc + 2 * tp + 0.024, 0.016, 0.010, 0, panelH, bc / 2 + tp + 0.005, this.materials.propDark);
+      this._addBox(this.modelGroup, hc + 2 * tp + 0.024, 0.016, 0.010, 0, panelH, -bc / 2 - tp - 0.005, this.materials.propDark);
+      this._addBox(this.modelGroup, 0.010, 0.016, bc + 2 * tp + 0.024, hc / 2 + tp + 0.005, panelH, 0, this.materials.propDark);
+      this._addBox(this.modelGroup, 0.010, 0.016, bc + 2 * tp + 0.024, -hc / 2 - tp - 0.005, panelH, 0, this.materials.propDark);
+    }
     const outX = hc / 2 + tp + rh;
     const outZ = bc / 2 + tp + rh;
     const slot = 0.018;
@@ -787,7 +817,12 @@ export class FormworkViewer3D {
     const slot = 0.018;
     const walerLen = 2 * (outX + wh) + 0.22;
     const endWalerLen = 2 * (outZ + wh) + 0.18;
-    const walerYs = evenRange(0.32, Hw - 0.32, l2, 10);
+    const panelH = clamp((Number(state.panel_h) || 2400) / 1000, 1.2, 3.6);
+    const walerYs = isAlu ? aluPanelClampYs(Hw, panelH, l2, 14) : evenRange(0.32, Hw - 0.32, l2, 10);
+    if (isAlu && Hw > panelH + 0.05) {
+      this._addBox(this.modelGroup, Lw + 2 * tp + 0.024, 0.016, 0.010, 0, panelH, tw / 2 + tp + 0.005, this.materials.propDark);
+      this._addBox(this.modelGroup, Lw + 2 * tp + 0.024, 0.016, 0.010, 0, panelH, -tw / 2 - tp - 0.005, this.materials.propDark);
+    }
     const tieXs = evenRange(-Lw / 2 + 0.28, Lw / 2 - 0.28, l3, 14);
     const hPair = nWaler >= 2 ? 2 * wb + slot : wb;
     const yXOff = hPair / 2 + 0.002;

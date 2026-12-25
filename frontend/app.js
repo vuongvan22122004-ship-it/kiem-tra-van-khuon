@@ -866,6 +866,49 @@ function renderTraditionalForm(s) {
   };
 }
 
+function aluClampDivisors(panelH) {
+  const ph = Math.max(1, Math.round(Number(panelH) || 2400));
+  const divs = [];
+  for (let k = 2; k <= 20; k++) {
+    if (ph % k === 0) {
+      const val = ph / k;
+      if (val >= 240 && val <= 900 && !divs.includes(val)) divs.push(val);
+    }
+  }
+  divs.sort((a, b) => b - a);
+  if (!divs.length) {
+    for (const k of [3, 4, 5, 6]) {
+      const val = Math.round(ph / k);
+      if (val >= 240 && val <= 900 && !divs.includes(val)) divs.push(val);
+    }
+  }
+  return divs;
+}
+
+function renderAluClampDivisorChips(s) {
+  const ph = Math.round(Number(s.panel_h) || 2400);
+  const lc = Number(s.l_clamp) || 600;
+  const divs = aluClampDivisors(ph);
+  const isEven = lc > 0 && ph >= lc && Math.abs(ph - Math.round(ph / lc) * lc) < 0.01;
+  const chips = divs
+    .slice(0, 6)
+    .map((d) => {
+      const nSp = Math.round(ph / d);
+      const active = Math.abs(lc - d) < 0.01 ? "active" : "";
+      return `<button type="button" class="quick-btn ${active}" data-pick-key="l_clamp" data-pick-val="${d}" title="Chia đều tấm ${ph} mm thành ${nSp} nhịp">${d} <span style="opacity:.7">(${nSp}n)</span></button>`;
+    })
+    .join("");
+  const note = isEven
+    ? `<div class="field-hint" style="color:var(--pass);">Khớp tấm ${ph} mm: <b>${Math.round(ph / lc)} × ${lc} mm</b> (2 đầu tấm có gông khóa chuyển vị)</div>`
+    : `<div class="field-hint" style="color:var(--warn);">Nên chọn l<sub>g</sub> là ước của ${ph} mm (ví dụ ${divs.slice(0, 3).join(", ")}) để 2 đầu tấm đều có gông</div>`;
+  return `
+    <div class="field full" style="margin-top:-2px;">
+      <label style="font-size:11px;color:var(--muted);">Gợi ý bước gông chia đều tấm ${ph} mm</label>
+      <div class="quick-row">${chips}</div>
+      ${note}
+    </div>`;
+}
+
 function renderAluminumForm(s) {
   const propBtn = () => buttonPicker("prop_steel_id", "Cột chống thép Q235", PRESETS.steel_props, s.prop_steel_id, (p) => p.short || p.name, () => "Q235", 2);
   const flatTieBtn = () => buttonPicker("flat_tie_id", "Thanh la thép", PRESETS.flat_ties, s.flat_tie_id || "la_18x2.5", (f) => f.short || f.name, (f) => `lỗ D${f.d_hole}`, 3);
@@ -960,9 +1003,10 @@ function renderAluminumForm(s) {
           ${numField("b_c", "Cạnh b_c (mm)", s.b_c, { step: 50 })}
           ${numField("h_c", "Cạnh h_c (mm)", s.h_c, { step: 50 })}
           ${numField("H_c", "Cao H_c (mm)", s.H_c, { step: 100 })}
+          ${numField("panel_h", "Cao 1 tấm H_tấm (mm)", s.panel_h || 2400, { step: 100, hint: "Chuẩn GETO: 2400 mm" })}
           ${numField("pour_speed", "Tốc độ đổ V (m/h)", s.pour_speed, { step: 0.25, hint: "Thường 1.5–2.5 m/h" })}
           ${numField("k1", "Hệ số k_1", s.k1, { step: 0.05, hint: "Độ sụt BT (1.0–1.2)" })}
-          ${numField("k2", "Hệ số k_2", s.k2, { step: 0.05, hint: "Nhiệt độ BT (0.85–1.15)" })}
+          ${numField("k2", "Hệ số k_2", s.k2, { step: 0.05, hint: "Nhiệt độ BT (0.85–1.15)", full: true })}
         </div>`,
       matHtml: `
         <div class="form-section-title">Gông thép &amp; Hệ liên kết</div>
@@ -975,6 +1019,7 @@ function renderAluminumForm(s) {
         <div class="field-grid">
           ${numField("l_rib", "Bước sườn l_s (mm)", s.l_rib, { step: 10 })}
           ${numField("l_clamp", "Bước gông l_g (mm)", s.l_clamp, { step: 50 })}
+          ${renderAluClampDivisorChips(s)}
           ${numField("l_tie", "Bước liên kết l_ty (mm)", s.l_tie, { step: 25 })}
           ${numField("def_limit_mm", "Võng [f] (mm)", s.def_limit_mm, { step: 0.5 })}
         </div>`,
@@ -988,9 +1033,10 @@ function renderAluminumForm(s) {
         ${numField("t_w", "Dày vách t_w (mm)", s.t_w, { step: 50 })}
         ${numField("H_w", "Cao H_w (mm)", s.H_w, { step: 100 })}
         ${numField("L_w", "Dài L_w (mm)", s.L_w, { step: 100 })}
+        ${numField("panel_h", "Cao 1 tấm H_tấm (mm)", s.panel_h || 2400, { step: 100, hint: "Chuẩn GETO: 2400 mm" })}
         ${numField("pour_speed", "Tốc độ đổ V (m/h)", s.pour_speed, { step: 0.25, hint: "Thường 1.5–2.5 m/h" })}
         ${numField("k1", "Hệ số k_1", s.k1, { step: 0.05, hint: "Độ sụt BT (1.0–1.2)" })}
-        ${numField("k2", "Hệ số k_2", s.k2, { step: 0.05, hint: "Nhiệt độ BT (0.85–1.15)" })}
+        ${numField("k2", "Hệ số k_2", s.k2, { step: 0.05, hint: "Nhiệt độ BT (0.85–1.15)", full: true })}
       </div>`,
     matHtml: `
       <div class="form-section-title">Gông ngang &amp; Hệ liên kết</div>
@@ -1004,8 +1050,9 @@ function renderAluminumForm(s) {
         ${numField("panel_w", "Rộng tấm (mm)", s.panel_w, { step: 50 })}
         ${numField("l_rib", "Bước sườn l_s (mm)", s.l_rib, { step: 10 })}
         ${numField("l_clamp", "Bước gông l_g (mm)", s.l_clamp, { step: 50 })}
+        ${renderAluClampDivisorChips(s)}
         ${numField("l_tie", "Bước liên kết l_ty (mm)", s.l_tie, { step: 50 })}
-        ${numField("def_limit_mm", "Võng [f] (mm)", s.def_limit_mm, { step: 0.5, full: true })}
+        ${numField("def_limit_mm", "Võng [f] (mm)", s.def_limit_mm, { step: 0.5 })}
       </div>`,
   };
 }
@@ -1024,7 +1071,7 @@ function updateLegend() {
 
 function applySelection(key, rawVal) {
   const st = getActiveState();
-  st[key] = key === "deflection_ratio" ? Number(rawVal) : rawVal;
+  st[key] = key === "deflection_ratio" || key === "l_clamp" ? Number(rawVal) : rawVal;
   // Auto set n_clamp_bars to 1 if user picks a 2x paired section directly
   if (key === "clamp_id" || key === "waler_id") {
     const j = PRESETS.joists.find((it) => it.id === rawVal);
