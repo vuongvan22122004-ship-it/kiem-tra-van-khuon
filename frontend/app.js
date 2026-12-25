@@ -940,18 +940,23 @@ function renderAluminumForm(s) {
     return {
       noteHtml: aluInfo,
       dimsHtml: `
-        <div class="form-section-title">Kích thước sàn &amp; Tầng</div>
+        <div class="form-section-title">1 tấm nhôm sàn &amp; Chiều cao tầng</div>
         <div class="field-grid">
           ${numField("h_s", "Dày sàn h_s (mm)", s.h_s, { step: 10 })}
           ${numField("H_tang", "Cao tầng H_t (mm)", s.H_tang, { step: 100 })}
-          ${numField("span_b", "Rộng B (mm)", s.span_b, { step: 100 })}
-          ${numField("span_l", "Dài L (mm)", s.span_l, { step: 100 })}
-        </div>`,
+          ${numField("panel_w", "Rộng 1 tấm (mm)", s.panel_w, { step: 50, hint: "Chuẩn GETO: 500–600 mm" })}
+          ${numField("panel_l", "Dài 1 tấm (mm)", s.panel_l, { step: 50, hint: "Chuẩn GETO: 1050–1200 mm" })}
+        </div>
+        <details class="opt-extra-dims">
+          <summary>Kích thước ô sàn B × L (chỉ dùng cho 3D &amp; khối lượng)</summary>
+          <div class="field-grid" style="margin-top:6px;">
+            ${numField("span_b", "Rộng B (mm)", s.span_b, { step: 100 })}
+            ${numField("span_l", "Dài L (mm)", s.span_l, { step: 100 })}
+          </div>
+        </details>`,
       matHtml: `
-        <div class="form-section-title">Tấm nhôm sàn &amp; Cột chống thép Q235</div>
+        <div class="form-section-title">Cột chống thép Q235</div>
         <div class="field-grid">
-          ${numField("panel_w", "Rộng tấm (mm)", s.panel_w, { step: 50 })}
-          ${numField("panel_l", "Dài tấm (mm)", s.panel_l, { step: 50 })}
           ${propBtn()}
         </div>`,
       layoutHtml: `

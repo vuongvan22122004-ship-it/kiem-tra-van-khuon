@@ -2995,3 +2995,47 @@ html[data-theme="dark"] .oc-badge.rec {
     grid-template-columns: 1fr;
   }
 }
+
+/* Optional collapsible dims (e.g. aluminum slab span B x L only for 3D & BOQ) */
+.opt-extra-dims {
+  margin: 6px 0 4px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px dashed var(--border);
+  background: var(--surface-soft);
+}
+
+.opt-extra-dims summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.opt-extra-dims summary::-webkit-details-marker {
+  display: none;
+}
+
+.opt-extra-dims summary::before {
+  content: "▸";
+  font-size: 10.5px;
+  transition: transform 0.15s ease;
+}
+
+.opt-extra-dims[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.opt-extra-dims summary:hover {
+  color: var(--heading);
+}
+
+html[data-theme="dark"] .opt-extra-dims {
+  background: var(--surface-alt);
+  border-color: var(--border);
+}
